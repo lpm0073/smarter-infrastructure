@@ -51,10 +51,16 @@ locals {
   # platform's policies apply to them: see smarter_tools_egress.
   tools_group = "${var.platform_name}-tools"
 
-  # the addresses that the tool worker may not reach on the internet ports: the VPC, with every
-  # node, pod and the private EKS endpoint, the other private ranges, and link-local, with the
-  # instance metadata service, which hands out the node's IAM role.
-  tools_private_cidrs = [
+  # the application-group of the egress proxy's pods (the smarter Helm chart's egressProxy,
+  # templates/deployment-egress-proxy.yaml, smarter ADR-038, phase 4). It is not var.platform_name,
+  # so that none of the platform's policies apply to them: see smarter_egress_proxy_egress.
+  egress_group      = "${var.platform_name}-egress"
+  egress_proxy_port = 4750 # Smokescreen's port (egressProxy.port in the chart's values)
+
+  # the addresses that the tool worker and the egress proxy may not reach on the internet ports:
+  # the VPC, with every node, pod and the private EKS endpoint, the other private ranges, and
+  # link-local, with the instance metadata service, which hands out the node's IAM role.
+  private_cidrs = [
     data.aws_vpc.smarter_vpc.cidr_block,
     "10.0.0.0/8",
     "172.16.0.0/12",
@@ -481,6 +487,7 @@ resource "kubernetes_network_policy_v1" "redis_egress" {
 #   - MariaDB: Allow TCP 3306 to MariaDB pods in the same namespace
 #   - Redis: Allow TCP 6379 to Redis pods in the same namespace
 #   - Loki: Allow TCP 3100 and 9095 to Loki pods in the same namespace
+#   - The egress proxy: Allow TCP 4750 to its pods (smarter ADR-038, phase 4)
 #   - DNS: Allow UDP/TCP 53 to kube-system namespace (DNS resolution)
 #   - HTTPS: Allow TCP 443 to any external IP (LLM providers, AWS, API plugins,
 #     MCP clients, web search)
@@ -561,6 +568,22 @@ resource "kubernetes_network_policy_v1" "smarter_application_group_egress" {
       ports {
         protocol = "TCP"
         port     = local.loki_grpc_port
+      }
+    }
+
+    # pod-level access to the egress proxy (smarter ADR-038, phase 4), which the pods send their
+    # HTTP and HTTPS requests through when the chart's egressProxy is enabled
+    egress {
+      to {
+        pod_selector {
+          match_labels = {
+            "app.kubernetes.io/application-group" = local.egress_group
+          }
+        }
+      }
+      ports {
+        protocol = "TCP"
+        port     = local.egress_proxy_port
       }
     }
 
@@ -664,7 +687,7 @@ resource "kubernetes_network_policy_v1" "smarter_application_group_egress" {
 #   - DNS: UDP/TCP 53 to kube-system
 #   - the internet: TCP 443, 80 and 3306, and 6333, Qdrant Cloud's REST port,
 #     for a managed vectorstore's operations (smarter#1081), except
-#     local.tools_private_cidrs
+#     local.private_cidrs
 #
 # Nothing else: not the app, the other workers, Loki, the EKS api, the nodes or
 # the instance metadata service. No ingress policy admits any traffic to these
@@ -737,7 +760,7 @@ resource "kubernetes_network_policy_v1" "smarter_tools_egress" {
       to {
         ip_block {
           cidr   = "0.0.0.0/0"
-          except = local.tools_private_cidrs
+          except = local.private_cidrs
         }
       }
       ports {
@@ -755,6 +778,107 @@ resource "kubernetes_network_policy_v1" "smarter_tools_egress" {
       ports {
         protocol = "TCP"
         port     = local.qdrant_cloud_port
+      }
+    }
+  }
+}
+
+# ------------------------------------------------------------------------------
+# Network policies of the egress proxy (smarter ADR-038, phase 4, smarter#1085), the
+# pods whose application-group is local.egress_group: Smokescreen, an HTTP CONNECT
+# proxy, which the app, the workers, beat and the Jobs send their HTTP and HTTPS
+# requests through, and which logs every host they contact.
+#
+# Ingress: the platform's pods (application-group var.platform_name), on
+# local.egress_proxy_port only. The tool worker, the Extension worker and the bastion
+# don't use it.
+#
+# Egress: DNS, and the internet on 443 and 80, except local.private_cidrs, as for the
+# tool worker. Smokescreen refuses private addresses itself; this policy refuses them
+# again. Nothing else: not MariaDB, Redis, the EKS api or the instance metadata
+# service.
+#
+# While the proxy reports (stage 1), the platform's own egress stays as it is. When it
+# enforces (stage 2), smarter_application_group_egress loses its internet rules.
+# ------------------------------------------------------------------------------
+resource "kubernetes_network_policy_v1" "smarter_egress_proxy_ingress" {
+  count = var.enable_enhanced_security ? 1 : 0
+  metadata {
+    name      = "smarter-egress-proxy-ingress"
+    namespace = var.namespace
+  }
+  spec {
+    pod_selector {
+      match_labels = {
+        "app.kubernetes.io/application-group" = local.egress_group
+      }
+    }
+
+    policy_types = ["Ingress"]
+
+    ingress {
+      from {
+        pod_selector {
+          match_labels = {
+            "app.kubernetes.io/application-group" = var.platform_name
+          }
+        }
+      }
+      ports {
+        protocol = "TCP"
+        port     = local.egress_proxy_port
+      }
+    }
+  }
+}
+
+resource "kubernetes_network_policy_v1" "smarter_egress_proxy_egress" {
+  count = var.enable_enhanced_security ? 1 : 0
+  metadata {
+    name      = "smarter-egress-proxy-egress"
+    namespace = var.namespace
+  }
+  spec {
+    pod_selector {
+      match_labels = {
+        "app.kubernetes.io/application-group" = local.egress_group
+      }
+    }
+
+    policy_types = ["Egress"]
+
+    egress {
+      to {
+        namespace_selector {
+          match_labels = {
+            "kubernetes.io/metadata.name" = "kube-system"
+          }
+        }
+      }
+      ports {
+        protocol = "UDP"
+        port     = 53
+      }
+      ports {
+        protocol = "TCP"
+        port     = 53
+      }
+    }
+
+    egress {
+      to {
+        ip_block {
+          cidr   = "0.0.0.0/0"
+          except = local.private_cidrs
+        }
+      }
+      ports {
+        protocol = "TCP"
+        port     = 443
+      }
+      ports {
+        protocol = "TCP"
+        port     = 80
       }
     }
   }
