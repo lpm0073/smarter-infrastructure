@@ -100,6 +100,13 @@ output "smarter_backup_iam_role_arn" {
   value = module.smarter_backup_irsa.iam_role_arn
 }
 
+# Each kind of pod's own IAM role (iam-irsa.tf). The deploy derives them from
+# smarter_iam_role_arn by their naming, <namespace>-smarter-<pod>-irsa; this
+# lists them to check against.
+output "smarter_pod_iam_role_arns" {
+  value = { for pod, role in module.smarter_pod_irsa : pod => role.iam_role_arn }
+}
+
 # The deploy user's access key (iam-deploy.tf), for the GitHub environment's
 # secrets AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. Read the secret with
 # terragrunt output -raw deploy_secret_access_key.
