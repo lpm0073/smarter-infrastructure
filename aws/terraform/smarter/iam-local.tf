@@ -7,8 +7,9 @@
 # Docker on a laptop, so the local environment has an IAM user instead, with
 # exactly the pods' permissions:
 #
-# - AWS: the same policy as the pods, aws_iam_policy.smarter_pods, scoped to
-#   the local environment (its buckets, and node groups named smarter-local-*).
+# - AWS: every kind of pod's capabilities at once, aws_iam_policy.smarter_pods,
+#   scoped to the local environment (its buckets, and node groups named
+#   smarter-local-*), since the containers run every kind.
 #   Put its access key in the smarter repository's .env, as AWS_ACCESS_KEY_ID
 #   and AWS_SECRET_ACCESS_KEY.
 # - Kubernetes: Smarter authenticates to EKS with a token made from that key
@@ -17,8 +18,9 @@
 #   read-only ClusterRole (kubernetes-rbac.tf). The Helm chart isn't deployed
 #   to the local namespace, so the Role is created here.
 #
-# Keep the Role's rules the same as the chart's Role, in the smarter
-# repository's helm/charts/smarter/templates/rbac.yaml.
+# The containers run every kind of pod, so the Role's rules are the union of
+# the chart's Roles, one per kind, in the smarter repository's
+# helm/charts/smarter/templates/rbac.yaml: keep them in step.
 #------------------------------------------------------------------------------
 
 locals {
@@ -42,7 +44,7 @@ resource "aws_iam_user_policy_attachment" "local_docker" {
   count = local.is_local_environment ? 1 : 0
 
   user       = aws_iam_user.local_docker[0].name
-  policy_arn = aws_iam_policy.smarter_pods.arn
+  policy_arn = aws_iam_policy.smarter_pods[0].arn
 }
 
 resource "aws_eks_access_entry" "local_docker" {

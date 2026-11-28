@@ -89,20 +89,16 @@ output "hosted_zone_id" {
   value = aws_route53_zone.environment_platform_domain.zone_id
 }
 
-# The IAM roles of the pods (iam-irsa.tf). The deploy passes them to the Helm
-# chart, from the GitHub environment's secrets AWS_IAM_ROLE_ARN and
-# AWS_BACKUP_IAM_ROLE_ARN.
-output "smarter_iam_role_arn" {
-  value = module.smarter_irsa.iam_role_arn
-}
-
+# The IAM role of the nightly backup (iam-irsa.tf). The deploy passes it to the
+# Helm chart, from the GitHub environment's secret AWS_BACKUP_IAM_ROLE_ARN.
 output "smarter_backup_iam_role_arn" {
   value = module.smarter_backup_irsa.iam_role_arn
 }
 
 # Each kind of pod's own IAM role (iam-irsa.tf). The deploy derives them from
-# smarter_iam_role_arn by their naming, <namespace>-smarter-<pod>-irsa; this
-# lists them to check against.
+# the GitHub environment's secret AWS_IAM_ROLE_ARN, the naming's base,
+# arn:aws:iam::<account>:role/<namespace>-smarter-irsa, by their naming,
+# <namespace>-smarter-<pod>-irsa; this lists them to check against.
 output "smarter_pod_iam_role_arns" {
   value = { for pod, role in module.smarter_pod_irsa : pod => role.iam_role_arn }
 }

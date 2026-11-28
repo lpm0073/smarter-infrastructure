@@ -1,19 +1,24 @@
 #------------------------------------------------------------------------------
 # usage:      Smarter app infrastructure - the cluster-wide reads of this
-#             environment's ServiceAccounts: "smarter", which every pod ran
-#             as before smarter ADR-038 phase 3, and one per kind of pod,
-#             smarter-<pod>, below.
+#             environment's ServiceAccounts, one per kind of pod,
+#             smarter-<pod> (below), and of the local environment's Docker
+#             containers.
 #
-# The Smarter Helm chart gives the ServiceAccount a Role in its namespace
+# The Smarter Helm chart gives each ServiceAccount a Role in its namespace
 # (helm/charts/smarter/templates/rbac.yaml), and creates nothing outside it,
 # so that each environment deploys with namespace-scoped permissions (see
 # iam-deploy.tf). These reads are cluster-wide, so they are created here:
 # the namespace check, nodes (LLMHost capacity, cluster status),
-# PersistentVolumes (the inventory) and node metrics. It is the same
-# ClusterRole that the chart creates with serviceAccount.createClusterRole.
+# PersistentVolumes (the inventory) and node metrics, each kind's own.
+#
+# The local environment's Docker containers run every kind of pod at once, as
+# one Kubernetes group (iam-local.tf), so they get every read, in the
+# ClusterRole that follows, which only the local environment has.
 #------------------------------------------------------------------------------
 
 resource "kubernetes_cluster_role_v1" "smarter" {
+  count = local.is_local_environment ? 1 : 0
+
   metadata {
     name = "smarter-${local.environment_namespace}"
     labels = {
@@ -43,6 +48,8 @@ resource "kubernetes_cluster_role_v1" "smarter" {
 }
 
 resource "kubernetes_cluster_role_binding_v1" "smarter" {
+  count = local.is_local_environment ? 1 : 0
+
   metadata {
     name = "smarter-${local.environment_namespace}"
     labels = {
@@ -54,24 +61,25 @@ resource "kubernetes_cluster_role_binding_v1" "smarter" {
   role_ref {
     api_group = "rbac.authorization.k8s.io"
     kind      = "ClusterRole"
-    name      = kubernetes_cluster_role_v1.smarter.metadata[0].name
-  }
-
-  subject {
-    kind      = "ServiceAccount"
-    name      = "smarter"
-    namespace = local.environment_namespace
+    name      = kubernetes_cluster_role_v1.smarter[0].metadata[0].name
   }
 
   # the local environment's Docker containers (iam-local.tf)
-  dynamic "subject" {
-    for_each = local.is_local_environment ? [local.local_docker_kubernetes_group] : []
-    content {
-      api_group = "rbac.authorization.k8s.io"
-      kind      = "Group"
-      name      = subject.value
-    }
+  subject {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "Group"
+    name      = local.local_docker_kubernetes_group
   }
+}
+
+moved {
+  from = kubernetes_cluster_role_v1.smarter
+  to   = kubernetes_cluster_role_v1.smarter[0]
+}
+
+moved {
+  from = kubernetes_cluster_role_binding_v1.smarter
+  to   = kubernetes_cluster_role_binding_v1.smarter[0]
 }
 
 #------------------------------------------------------------------------------
@@ -86,10 +94,7 @@ resource "kubernetes_cluster_role_binding_v1" "smarter" {
 # - worker: its namespace, when it starts;
 # - worker-infrastructure and job-init: its namespace, nodes and
 #   PersistentVolumes (LLMHost capacity, the inventory).
-#
-# The ClusterRole above, bound to the ServiceAccount "smarter", stays until
-# every environment runs a chart with these ServiceAccounts: the pods that a
-# rollout hasn't replaced yet still run as "smarter".
+
 #------------------------------------------------------------------------------
 locals {
   smarter_namespace_rule = {

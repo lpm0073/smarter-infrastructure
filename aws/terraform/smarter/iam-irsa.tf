@@ -40,29 +40,6 @@ locals {
 }
 
 #------------------------------------------------------------------------------
-# The platform's pods: one ServiceAccount per kind of pod, smarter-<pod>
-#
-# Each kind of pod runs as its own ServiceAccount (smarter ADR-038, phase 3,
-# smarter#1084), and has its own role (below). The shared role trusts them
-# all, and "smarter", which every pod ran as before, until every environment
-# runs a chart whose ServiceAccounts carry their own roles.
-#------------------------------------------------------------------------------
-locals {
-  smarter_pod_service_accounts = [
-    "smarter",
-    "smarter-api",
-    "smarter-worker",
-    "smarter-worker-infrastructure",
-    "smarter-beat",
-    "smarter-job-init",
-    "smarter-job-migrate",
-  ]
-  smarter_irsa_subjects = [
-    for name in local.smarter_pod_service_accounts : "system:serviceaccount:${local.environment_namespace}:${name}"
-  ]
-}
-
-#------------------------------------------------------------------------------
 # What the platform does in AWS, one document per capability. Each kind of
 # pod's role (below) is made of the capabilities its code uses, from an
 # inventory of every AWS call in smarter (ADR-038, phase 3, step 4). Actions
@@ -227,8 +204,9 @@ data "aws_iam_policy_document" "smarter_s3_exports" {
 #   environment's bucket (collectstatic, Provider logos, a large job log).
 #
 # Celery Beat and the migrate Job make no AWS call, and have no role. The
-# smarter deploy action derives each role's ARN from the shared one's, by this
-# naming: keep the two in step.
+# smarter deploy action derives each role's ARN from the GitHub environment's
+# secret AWS_IAM_ROLE_ARN, <namespace>-smarter-irsa, by this naming: keep the
+# two in step. That name is only the base of the naming: no role has it.
 #------------------------------------------------------------------------------
 locals {
   smarter_pod_policies = {
@@ -280,10 +258,9 @@ module "smarter_pod_irsa" {
 }
 
 #------------------------------------------------------------------------------
-# The shared role, which every kind of pod had until it got its own: every
-# capability above. It stays until every environment runs a smarter chart
-# whose ServiceAccounts each carry their own role, then goes, with the
-# ServiceAccount "smarter" and the old ClusterRole's binding.
+# Every capability above, for the local environment's Docker user only
+# (iam-local.tf), whose containers run every kind of pod on a laptop. The
+# deployed pods have no shared role: each kind has its own, above.
 #------------------------------------------------------------------------------
 data "aws_iam_policy_document" "smarter_pods" {
   source_policy_documents = [
@@ -297,22 +274,18 @@ data "aws_iam_policy_document" "smarter_pods" {
 }
 
 resource "aws_iam_policy" "smarter_pods" {
+  count = local.is_local_environment ? 1 : 0
+
   name        = "${local.environment_namespace}-smarter-pods"
   path        = "/"
-  description = "Smarter: what the platform's pods do in AWS, for one environment"
+  description = "Smarter: what every kind of pod does in AWS, for the local environment's Docker containers"
   policy      = data.aws_iam_policy_document.smarter_pods.json
   tags        = local.tags
 }
 
-module "smarter_irsa" {
-  source                        = "terraform-aws-modules/iam/aws//modules/iam-assumable-role-with-oidc"
-  version                       = "~> 5.34"
-  create_role                   = true
-  role_name                     = "${local.environment_namespace}-smarter-irsa"
-  provider_url                  = local.oidc_provider_url
-  role_policy_arns              = [aws_iam_policy.smarter_pods.arn]
-  oidc_fully_qualified_subjects = local.smarter_irsa_subjects
-  tags                          = local.tags
+moved {
+  from = aws_iam_policy.smarter_pods
+  to   = aws_iam_policy.smarter_pods[0]
 }
 
 #------------------------------------------------------------------------------
