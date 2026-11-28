@@ -32,7 +32,11 @@
 locals {
   db_port    = 3306 # Default port for MariaDB
   cache_port = 6379 # Default port for Redis
-  app_port   = 8000 # the app's containerPort (helm/charts/smarter/values.yaml)
+  # Qdrant Cloud's REST port. Only the tool worker reaches it, for a managed
+  # vectorstore's operations, which the smarter app resolves and the tool
+  # worker executes (smarter ADR-038, #1081).
+  qdrant_cloud_port = 6333
+  app_port          = 8000 # the app's containerPort (helm/charts/smarter/values.yaml)
 
   # Loki's ports (the smarter Helm chart's loki subchart, loki.server in its values)
   loki_http_port = 3100
@@ -658,7 +662,9 @@ resource "kubernetes_network_policy_v1" "smarter_application_group_egress" {
 #   - Redis: TCP 6379, the Celery broker, the result backend and the cache
 #   - MariaDB: TCP 3306, for SQL plugins whose connection is the platform's MariaDB
 #   - DNS: UDP/TCP 53 to kube-system
-#   - the internet: TCP 443, 80 and 3306, except local.tools_private_cidrs
+#   - the internet: TCP 443, 80 and 3306, and 6333, Qdrant Cloud's REST port,
+#     for a managed vectorstore's operations (smarter#1081), except
+#     local.tools_private_cidrs
 #
 # Nothing else: not the app, the other workers, Loki, the EKS api, the nodes or
 # the instance metadata service. No ingress policy admits any traffic to these
@@ -745,6 +751,10 @@ resource "kubernetes_network_policy_v1" "smarter_tools_egress" {
       ports {
         protocol = "TCP"
         port     = local.db_port
+      }
+      ports {
+        protocol = "TCP"
+        port     = local.qdrant_cloud_port
       }
     }
   }
