@@ -181,6 +181,17 @@ resource "random_password" "redis_extensions" {
   }
 }
 
+# keda, the KEDA operator's (smarter issue #1097), which may only read the length of the Celery
+# queues (LLEN), to scale the workers on their backlog. Its password is also in a Secret of its own,
+# smarter-redis-keda, the only Secret that the KEDA operator may read (keda.tf).
+resource "random_password" "redis_keda" {
+  length  = 32
+  special = false
+  keepers = {
+    version = "1"
+  }
+}
+
 resource "kubernetes_secret_v1" "redis_users" {
   metadata {
     name      = "smarter-redis-users"
@@ -190,6 +201,25 @@ resource "kubernetes_secret_v1" "redis_users" {
   data = {
     tools      = random_password.redis_tools.result
     extensions = random_password.redis_extensions.result
+    keda       = random_password.redis_keda.result
+  }
+
+  depends_on = [kubernetes_namespace_v1.smarter]
+}
+
+# The KEDA operator's Redis password alone, which the smarter Helm chart's TriggerAuthentication
+# names. KEDA's operator may read Secrets of this name only (keda.tf, namesAllowList), so it can't
+# read smarter-redis-users, whose other keys are the tool and Extension workers' passwords.
+resource "kubernetes_secret_v1" "redis_keda" {
+  metadata {
+    name      = "smarter-redis-keda"
+    namespace = local.environment_namespace
+  }
+
+  # both keys, because a KEDA TriggerAuthentication reads each parameter from a Secret
+  data = {
+    username = "keda"
+    password = random_password.redis_keda.result
   }
 
   depends_on = [kubernetes_namespace_v1.smarter]

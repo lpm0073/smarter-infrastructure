@@ -42,6 +42,10 @@ locals {
   loki_http_port = 3100
   loki_grpc_port = 9095
 
+  # the namespace of KEDA (../smarter/keda.tf), whose operator reads the Celery queues' lengths
+  # from Redis.
+  keda_namespace = "keda"
+
   # the namespace of the Traefik ingress controller (../kubernetes_ingress/main.tf),
   # the only caller outside the application's namespace.
   ingress_namespace = "traefik"
@@ -318,6 +322,29 @@ resource "kubernetes_network_policy_v1" "smarter_redis_allow_backend" {
         pod_selector {
           match_labels = {
             "app.kubernetes.io/application-group" = local.tools_group
+          }
+        }
+      }
+
+      ports {
+        protocol = "TCP"
+        port     = local.cache_port
+      }
+    }
+
+    # the KEDA operator (../smarter/keda.tf), which reads the Celery queues' lengths, as its
+    # Redis user keda, to scale the workers (smarter issue #1097). The namespace and the pod
+    # together: its operator only, not KEDA's metrics server or webhooks.
+    ingress {
+      from {
+        namespace_selector {
+          match_labels = {
+            "kubernetes.io/metadata.name" = local.keda_namespace
+          }
+        }
+        pod_selector {
+          match_labels = {
+            "app.kubernetes.io/name" = "keda-operator"
           }
         }
       }

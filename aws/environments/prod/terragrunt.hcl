@@ -38,6 +38,9 @@ inputs = merge(
     # metrics-server is cluster-wide; prod installs it for every environment
     install_metrics_server = true
 
+    # KEDA is cluster-wide too; prod installs it for every environment (smarter #1097)
+    install_keda = true
+
     # One ON_DEMAND node for MariaDB, Redis and Loki, which spot reclaims kept
     # taking down (node-group-stateful.tf). Prod's MariaDB volume is in the "b"
     # zone; Redis's and Loki's are recreated there.
