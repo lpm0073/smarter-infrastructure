@@ -74,6 +74,12 @@ variable "install_metrics_server" {
   default     = false
 }
 
+variable "install_keda" {
+  description = "install KEDA, with which the smarter chart's Celery workers scale on their queues' length. One per cluster: set true in exactly one environment that shares it"
+  type        = bool
+  default     = false
+}
+
 variable "stateful_node_group_enabled" {
   description = "create this environment's stateful node group: one ON_DEMAND node, tainted and labeled smarter.sh/node-pool=stateful, for MariaDB, Redis and Loki (node-group-stateful.tf)"
   type        = bool
