@@ -93,7 +93,10 @@ moved {
 #   platform_status tool);
 # - worker: its namespace, when it starts;
 # - worker-infrastructure and job-init: its namespace, nodes and
-#   PersistentVolumes (LLMHost capacity, the inventory).
+#   PersistentVolumes (LLMHost capacity, the inventory);
+# - worker-infrastructure: also cert-manager ClusterIssuers, one per custom
+#   domain, which issue the TLS certificates of the hosts on it
+#   (smarter.apps.customdomain.cluster_issuer).
 
 #------------------------------------------------------------------------------
 locals {
@@ -115,6 +118,12 @@ locals {
     resource_names = []
     verbs          = ["get", "list"]
   }
+  smarter_cluster_issuers_rule = {
+    api_groups     = ["cert-manager.io"]
+    resources      = ["clusterissuers"]
+    resource_names = []
+    verbs          = ["get", "list", "watch", "create", "update", "patch", "delete"]
+  }
   smarter_node_metrics_rule = {
     api_groups     = ["metrics.k8s.io"]
     resources      = ["nodes"]
@@ -124,7 +133,7 @@ locals {
   smarter_pod_cluster_rules = {
     "api"                   = [local.smarter_namespace_rule, local.smarter_nodes_rule, local.smarter_node_metrics_rule]
     "worker"                = [local.smarter_namespace_rule]
-    "worker-infrastructure" = [local.smarter_namespace_rule, local.smarter_nodes_rule, local.smarter_volumes_rule]
+    "worker-infrastructure" = [local.smarter_namespace_rule, local.smarter_nodes_rule, local.smarter_volumes_rule, local.smarter_cluster_issuers_rule]
     "job-init"              = [local.smarter_namespace_rule, local.smarter_nodes_rule, local.smarter_volumes_rule]
   }
 }
