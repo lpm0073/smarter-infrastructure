@@ -49,3 +49,9 @@ additionalArguments:
   - "--providers.kubernetescrd=true"
   - "--log.level=INFO"
   - "--accesslog=true"
+  # Traefik drops every request header from the access log by default, so the user agent reads
+  # "-". The user agent names most scanners (zgrab, Nuclei, Mirai's "Hello, world"), which the
+  # automation repository's Intrusion Watch reports. It is not personal data; the other headers,
+  # e.g. Authorization and Cookie, stay dropped.
+  - "--accesslog.fields.headers.defaultmode=drop"
+  - "--accesslog.fields.headers.names.User-Agent=keep"
