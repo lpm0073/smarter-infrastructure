@@ -9,8 +9,9 @@
 # their own role (iam-irsa.tf).
 #
 # What the workflows do with it:
-# - push and check the environment's image in its ECR repository (ecr.tf), and
-#   log in to ECR Public to pull build images;
+# - log in to ECR, to find the registry of the cluster's pull-through cache,
+#   which serves the one image on Docker Hub that every installation deploys,
+#   and to ECR Public, to pull build images;
 # - aws eks update-kubeconfig, then helm and kubectl in this environment's
 #   namespace only, with the EKS access entry below;
 # - send the "deployed" email with SES.
@@ -23,7 +24,7 @@
 resource "aws_iam_user" "deploy" {
   count = local.is_local_environment ? 0 : 1
 
-  name = "${local.environment_namespace}-deploy"
+  name = "${local.global_resource_name}-deploy"
   tags = local.tags
 }
 
@@ -47,21 +48,6 @@ data "aws_iam_policy_document" "deploy" {
   }
 
   statement {
-    sid = "ECRPushEnvironmentImage"
-    actions = [
-      "ecr:BatchCheckLayerAvailability",
-      "ecr:BatchGetImage",
-      "ecr:CompleteLayerUpload",
-      "ecr:DescribeImages",
-      "ecr:GetDownloadUrlForLayer",
-      "ecr:InitiateLayerUpload",
-      "ecr:PutImage",
-      "ecr:UploadLayerPart",
-    ]
-    resources = [aws_ecr_repository.smarter.arn]
-  }
-
-  statement {
     sid       = "EKSKubeconfig"
     actions   = ["eks:DescribeCluster"]
     resources = [data.aws_eks_cluster.eks.arn]
@@ -77,7 +63,7 @@ data "aws_iam_policy_document" "deploy" {
 resource "aws_iam_policy" "deploy" {
   count = local.is_local_environment ? 0 : 1
 
-  name        = "${local.environment_namespace}-deploy"
+  name        = "${local.global_resource_name}-deploy"
   path        = "/"
   description = "Smarter: what the build and deploy workflows do in AWS, for one environment"
   policy      = data.aws_iam_policy_document.deploy[0].json

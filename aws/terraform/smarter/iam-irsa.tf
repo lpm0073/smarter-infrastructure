@@ -238,7 +238,7 @@ data "aws_iam_policy_document" "smarter_pod" {
 
 resource "aws_iam_policy" "smarter_pod" {
   for_each    = local.smarter_pod_policies
-  name        = "${local.environment_namespace}-smarter-${each.key}"
+  name        = "${local.global_resource_name}-smarter-${each.key}"
   path        = "/"
   description = "Smarter: what the ${each.key} pods do in AWS, for one environment"
   policy      = data.aws_iam_policy_document.smarter_pod[each.key].json
@@ -250,7 +250,7 @@ module "smarter_pod_irsa" {
   source                        = "terraform-aws-modules/iam/aws//modules/iam-assumable-role-with-oidc"
   version                       = "~> 5.34"
   create_role                   = true
-  role_name                     = "${local.environment_namespace}-smarter-${each.key}-irsa"
+  role_name                     = "${local.global_resource_name}-smarter-${each.key}-irsa"
   provider_url                  = local.oidc_provider_url
   role_policy_arns              = [aws_iam_policy.smarter_pod[each.key].arn]
   oidc_fully_qualified_subjects = ["system:serviceaccount:${local.environment_namespace}:smarter-${each.key}"]
@@ -276,7 +276,7 @@ data "aws_iam_policy_document" "smarter_pods" {
 resource "aws_iam_policy" "smarter_pods" {
   count = local.is_local_environment ? 1 : 0
 
-  name        = "${local.environment_namespace}-smarter-pods"
+  name        = "${local.global_resource_name}-smarter-pods"
   path        = "/"
   description = "Smarter: what every kind of pod does in AWS, for the local environment's Docker containers"
   policy      = data.aws_iam_policy_document.smarter_pods.json
@@ -327,7 +327,7 @@ data "aws_iam_policy_document" "smarter_backup" {
 }
 
 resource "aws_iam_policy" "smarter_backup" {
-  name        = "${local.environment_namespace}-smarter-backup"
+  name        = "${local.global_resource_name}-smarter-backup"
   path        = "/"
   description = "Smarter: the MariaDB backup CronJob uploads its backups, for one environment"
   policy      = data.aws_iam_policy_document.smarter_backup.json
@@ -338,7 +338,7 @@ module "smarter_backup_irsa" {
   source                        = "terraform-aws-modules/iam/aws//modules/iam-assumable-role-with-oidc"
   version                       = "~> 5.34"
   create_role                   = true
-  role_name                     = "${local.environment_namespace}-smarter-backup-irsa"
+  role_name                     = "${local.global_resource_name}-smarter-backup-irsa"
   provider_url                  = local.oidc_provider_url
   role_policy_arns              = [aws_iam_policy.smarter_backup.arn]
   oidc_fully_qualified_subjects = ["system:serviceaccount:${local.environment_namespace}:smarter-backup"]

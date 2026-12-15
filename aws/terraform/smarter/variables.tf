@@ -68,6 +68,24 @@ variable "environment_name" {
   type        = string
 }
 
+variable "region_code" {
+  description = "a short code of the AWS region, e.g. use2 for us-east-2, for an installation whose namespace exists in more than one region, such as smarter-console-prod. It is added to the names of the environment's account-wide AWS resources (IAM, CloudFront, the uptime alarms in us-east-1), which would otherwise collide between regions. Keep it short: IAM role names are limited to 64 characters. Empty: those names are the namespace, as before"
+  type        = string
+  default     = ""
+}
+
+variable "parent_zone_name" {
+  description = "the Route53 hosted zone that delegates this environment's platform domain, e.g. console.smarter.sh for ca-central-1.console.smarter.sh. Empty: root_domain"
+  type        = string
+  default     = ""
+}
+
+variable "enable_network_policies" {
+  description = "create this environment's Kubernetes network policies (network_policy.tf), which need Calico on the cluster (the kubernetes stack's enable_enhanced_security)"
+  type        = bool
+  default     = false
+}
+
 variable "install_metrics_server" {
   description = "install metrics-server, which the cluster's HPAs need. One per cluster: set true in exactly one environment that shares it"
   type        = bool

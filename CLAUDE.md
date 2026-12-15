@@ -55,16 +55,17 @@ change.** This file holds only what applies to nearly every task.
 | ------------------------- | ------------------------------------------------------------------------------------------ |
 | `aws/global.hcl`          | Every value read from `.env`, the derived names (`cluster_name`, ...), and the global tags |
 | `aws/terragrunt.hcl`      | Root config: generated AWS provider, S3 remote state, `inputs` merged into every stack     |
-| `aws/stack/stack.hcl`     | Cluster-wide settings: Kubernetes version, node group sizes and instance types             |
-| `aws/stack/<module>/`     | Terragrunt stacks for the shared cluster: `vpc`, `kubernetes`, `kubernetes_*` add-ons      |
-| `aws/environments/<env>/` | One Terragrunt stack per Smarter environment, all using `aws/terraform/smarter`            |
+| `aws/regions/<region>/global.hcl` | The cluster's region, names and state bucket, over `aws/global.hcl`'s account values |
+| `aws/regions/<region>/stack/` | `stack.hcl` (Kubernetes version, node groups) and the cluster's stacks: `vpc`, `kubernetes`, `kubernetes_*` add-ons |
+| `aws/regions/<region>/<installation>/` | One Smarter installation on that cluster (`console`: the multi-tenant one; `ubc`: a dedicated one): `installation.hcl`, and one folder per environment (`prod`, `alpha`), each a stack using `aws/terraform/smarter` |
+| `aws/shared/console_dns/` | `console.<root domain>`, the parent zone of every region's multi-tenant installation |
 | `aws/terraform/<module>/` | The Terraform modules that the stacks point `source` at                                    |
 | `aws/test/`               | Stale: its `source` names a folder that doesn't exist. Don't copy it.                      |
 | `doc/`                    | Contributor docs (Terraform getting started, 12-factor, coding practice)                   |
 | `skills/`                 | Agent Skills for working on this repository                                                |
 
 Apply order: `vpc` → `kubernetes` → `kubernetes_ingress`,
-`kubernetes_cert_manager`, `kubernetes_descheduler` → `environments/<env>`.
+`kubernetes_cert_manager`, `kubernetes_descheduler` → `<installation>/<env>`.
 
 When you search the code, use `git grep`, or exclude `.terraform/` and
 `.terragrunt-cache/`: they hold vendored copies of every upstream module and

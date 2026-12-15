@@ -30,7 +30,7 @@ locals {
 resource "aws_iam_user" "local_docker" {
   count = local.is_local_environment ? 1 : 0
 
-  name = "${local.environment_namespace}-docker"
+  name = "${local.global_resource_name}-docker"
   tags = local.tags
 }
 

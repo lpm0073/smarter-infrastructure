@@ -28,13 +28,6 @@ output "environment_namespace" {
   value = local.environment_namespace
 }
 
-output "ecr_repository_name" {
-  value = local.ecr_repository_name
-}
-
-output "ecr_repository_image" {
-  value = local.ecr_repository_image
-}
 
 
 

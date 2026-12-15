@@ -30,7 +30,7 @@ resource "aws_route53_record" "cdn_environment_platform_domain" {
 }
 
 resource "aws_cloudfront_response_headers_policy" "cors" {
-  name = "CORS-Allow-Origin-${var.environment_name}"
+  name = "CORS-Allow-Origin-${local.global_resource_name}"
   cors_config {
     access_control_allow_origins {
       items = ["*"]

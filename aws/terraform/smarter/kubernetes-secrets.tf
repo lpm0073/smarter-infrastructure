@@ -10,6 +10,7 @@
 #             - MySQL credentials for the Smarter app
 #             - Admin credentials for the Smarter app
 #             - Django secret key for the Smarter app
+#             - Fernet key that encrypts the Smarter app's Secrets
 #             - Redis password for the Smarter app
 #             - Redis ACL users' passwords (the tool worker's and the Extension worker's)
 #------------------------------------------------------------------------------
@@ -119,6 +120,47 @@ resource "kubernetes_secret_v1" "django_secret_key" {
 
   data = {
     SECRET_KEY = random_password.django_secret_key.result
+  }
+
+  depends_on = [kubernetes_namespace_v1.smarter]
+}
+
+# The Fernet key that encrypts this environment's Smarter Secrets (the LLM
+# providers' API keys, and every Secret that users save) in its database. The
+# Smarter Helm chart reads it from this Secret (infrastructureSecrets) as
+# SMARTER_PLATFORM_FERNET_ENCRYPTION_KEY, and gives it only to the pods that
+# decrypt Secrets (files/credentials.json). A Fernet key is 32 random bytes in
+# URL-safe base64.
+#
+# The key is as precious as the database: without it, a database or its backup
+# can't decrypt a single Smarter Secret. So:
+# - prevent_destroy stops any plan that would replace it. Changing length, or
+#   anything else that forces a new key, is never a routine change.
+# - Back up the Terraform state: it holds the key, as it holds the Django key.
+# - An environment that already has a key, made before this resource existed,
+#   must import it before its first apply, or apply generates a new one:
+#     terragrunt import 'random_bytes.fernet_encryption_key[0]' '<key in standard base64>'
+#   Its standard base64 is the URL-safe key with - and _ turned back into + and /.
+# The local environment's key is in its docker-compose .env, so it has none here.
+resource "random_bytes" "fernet_encryption_key" {
+  count  = local.is_local_environment ? 0 : 1
+  length = 32
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "kubernetes_secret_v1" "fernet_encryption_key" {
+  count = local.is_local_environment ? 0 : 1
+
+  metadata {
+    name      = "smarter-fernet-encryption-key"
+    namespace = local.environment_namespace
+  }
+
+  data = {
+    FERNET_ENCRYPTION_KEY = replace(replace(random_bytes.fernet_encryption_key[0].base64, "+", "-"), "/", "_")
   }
 
   depends_on = [kubernetes_namespace_v1.smarter]

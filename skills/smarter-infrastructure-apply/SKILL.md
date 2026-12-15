@@ -66,9 +66,10 @@ Every change ends unapplied. Your summary, and later the commit body, end with
 a section that lets the user apply it safely. It says:
 
 1. **Where to plan:** the user plans and applies from the environment they
-   are working on, `aws/environments/<env>` (e.g. `aws/environments/prod`).
+   are working on, `aws/regions/<region>/<installation>/<env>` (e.g.
+   `aws/regions/ca-central-1/ubc/prod`).
    Make the change reachable from there: a fix the user asked for goes in
-   `aws/terraform/smarter`, not in a cluster stack under `aws/stack/`. Don't
+   `aws/terraform/smarter`, not in a cluster stack under `aws/regions/<region>/stack/`. Don't
    argue for another directory. Something that exists once per cluster
    (a cluster-wide add-on such as metrics-server) goes in `aws/terraform/smarter`
    behind a boolean variable, set true in that one environment's

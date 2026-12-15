@@ -7,7 +7,7 @@
 # usage: configure Terraform versions and providers for EKS cluster
 #------------------------------------------------------------------------------
 terraform {
-  required_version = "~> 1.5"
+  required_version = "~> 1.7"
 
   required_providers {
     local = "~> 2.4"
