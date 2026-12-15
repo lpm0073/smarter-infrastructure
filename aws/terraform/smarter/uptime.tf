@@ -45,14 +45,14 @@ resource "aws_route53_health_check" "uptime" {
   # certificate instead of its default one.
   enable_sni = true
 
-  tags = merge(local.tags, { Name = "${local.environment_namespace}-${each.key}" })
+  tags = merge(local.tags, { Name = "${local.global_resource_name}-${each.key}" })
 }
 
 resource "aws_sns_topic" "uptime" {
   count    = local.is_local_environment ? 0 : 1
   provider = aws.us-east-1
 
-  name = "${local.environment_namespace}-uptime"
+  name = "${local.global_resource_name}-uptime"
   tags = local.tags
 }
 
@@ -72,7 +72,7 @@ resource "aws_cloudwatch_metric_alarm" "uptime" {
   for_each = local.uptime_hosts
   provider = aws.us-east-1
 
-  alarm_name        = "${local.environment_namespace}-${each.key}-down"
+  alarm_name        = "${local.global_resource_name}-${each.key}-down"
   alarm_description = "https://${each.value}/readiness/ is failing Route 53 health checks"
 
   namespace   = "AWS/Route53"

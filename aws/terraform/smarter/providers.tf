@@ -26,6 +26,11 @@ terraform {
     null = {
       source = "hashicorp/null"
     }
+    # random_bytes, the Fernet key (kubernetes-secrets.tf), is in 3.6.0 and later
+    random = {
+      source  = "hashicorp/random"
+      version = ">= 3.6.0"
+    }
     kubernetes = {
       source  = "hashicorp/kubernetes"
       version = ">= 3.0.0"
@@ -45,10 +50,10 @@ provider "helm" {
     token                  = data.aws_eks_cluster_auth.eks.token
   }
 }
+# Connects to var.cluster_name with the endpoint and token that AWS gives, like
+# the helm provider above, so it needs no kubeconfig context and works for any
+# cluster, in any region.
 provider "kubernetes" {
-
-  config_path            = "~/.kube/config"
-  config_context         = "smarter-ubc-ca-202602121853"
   host                   = data.aws_eks_cluster.eks.endpoint
   cluster_ca_certificate = base64decode(data.aws_eks_cluster.eks.certificate_authority[0].data)
   token                  = data.aws_eks_cluster_auth.eks.token

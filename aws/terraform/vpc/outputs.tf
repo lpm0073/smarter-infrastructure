@@ -12,23 +12,23 @@ output "root_domain_zone_id" {
 }
 
 output "services_subdomain_zone_id" {
-  description = "The zone ID of the services subdomain"
-  value       = aws_route53_zone.services_subdomain.zone_id
+  description = "The zone ID of the services subdomain. Null where create_services_subdomain is false"
+  value       = one(aws_route53_zone.services_subdomain[*].zone_id)
 }
 
 output "services_subdomain_name" {
   description = "The name of the services subdomain zone"
-  value       = aws_route53_zone.services_subdomain.name
+  value       = one(aws_route53_zone.services_subdomain[*].name)
 }
 
 output "services_subdomain_name_servers" {
   description = "The name servers for the services subdomain"
-  value       = aws_route53_zone.services_subdomain.name_servers
+  value       = one(aws_route53_zone.services_subdomain[*].name_servers)
 }
 
 output "services_subdomain_ns_fqdn" {
   description = "The FQDN of the services subdomain NS record"
-  value       = aws_route53_record.services_subdomain_ns.fqdn
+  value       = one(aws_route53_record.services_subdomain_ns[*].fqdn)
 }
 
 

@@ -1,0 +1,90 @@
+#------------------------------------------------------------------------------
+# written by: Lawrence McDaniel
+#             https://lawrencemcdaniel.com/
+#
+# date: Dec-2026
+#
+# usage: adopt prod's Kubernetes network policies into this stack.
+#
+# The kubernetes stack created them until December 2026. They moved to the
+# environment's module (../../terraform/smarter/network_policy.tf), and the
+# kubernetes stack's removed blocks make it forget them without deleting them.
+# These import blocks make this stack take them over, so they are never
+# deleted and recreated. terragrunt.hcl's generate block writes this file into
+# the module as imports.tf, so only prod's plan sees it. It is not a .tf file
+# here, because the terraform-validate hook would validate it without the
+# module.
+#
+# Once an apply has imported them, the blocks do nothing, and this file and the
+# generate block can be deleted.
+#------------------------------------------------------------------------------
+
+import {
+  to = kubernetes_network_policy_v1.default_deny_all[0]
+  id = "smarter-ubc-prod/default-deny-all"
+}
+
+import {
+  to = kubernetes_network_policy_v1.smarter_application_group_ingress[0]
+  id = "smarter-ubc-prod/smarter-application-group-ingress"
+}
+
+import {
+  to = kubernetes_network_policy_v1.smarter_mariadb_allow_backend[0]
+  id = "smarter-ubc-prod/mariadb-allow-backend"
+}
+
+import {
+  to = kubernetes_network_policy_v1.smarter_redis_allow_backend[0]
+  id = "smarter-ubc-prod/redis-allow-backend"
+}
+
+import {
+  to = kubernetes_network_policy_v1.smarter_default_deny_mariadb[0]
+  id = "smarter-ubc-prod/default-deny-mariadb"
+}
+
+import {
+  to = kubernetes_network_policy_v1.smarter_default_deny_redis[0]
+  id = "smarter-ubc-prod/default-deny-redis"
+}
+
+import {
+  to = kubernetes_network_policy_v1.smarter_default_deny_smarter_application_group[0]
+  id = "smarter-ubc-prod/default-deny-smarter-application-group"
+}
+
+import {
+  to = kubernetes_network_policy_v1.mariadb_egress[0]
+  id = "smarter-ubc-prod/mariadb-egress"
+}
+
+import {
+  to = kubernetes_network_policy_v1.redis_egress[0]
+  id = "smarter-ubc-prod/redis-egress"
+}
+
+import {
+  to = kubernetes_network_policy_v1.smarter_application_group_egress[0]
+  id = "smarter-ubc-prod/smarter-application-group-egress"
+}
+
+import {
+  to = kubernetes_network_policy_v1.smarter_tools_egress[0]
+  id = "smarter-ubc-prod/smarter-tools-egress"
+}
+
+import {
+  to = kubernetes_network_policy_v1.smarter_egress_proxy_ingress[0]
+  id = "smarter-ubc-prod/smarter-egress-proxy-ingress"
+}
+
+import {
+  to = kubernetes_network_policy_v1.smarter_egress_proxy_egress[0]
+  id = "smarter-ubc-prod/smarter-egress-proxy-egress"
+}
+
+import {
+  to = kubernetes_network_policy_v1.smarter_bastion_egress[0]
+  id = "smarter-ubc-prod/smarter-bastion-egress"
+}

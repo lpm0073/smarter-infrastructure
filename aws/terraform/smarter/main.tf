@@ -23,13 +23,25 @@ locals {
   environment_api_domain = var.platform_subdomain != "local" ? "${local.environment_prefix}${var.platform_api_domain}" : var.platform_api_domain
   #  alpha.api.platform.example.com
 
-  ecr_repository_name  = var.platform_subdomain != "local" ? local.environment_namespace : "${var.platform_name}-${var.platform_subdomain}"
-  ecr_repository_image = "${var.aws_account_id}.dkr.ecr.${var.aws_region}.amazonaws.com/${local.ecr_repository_name}:latest"
 
   mysql_database = substr(replace(var.environment_name, "-", "_"), -64, -1)
   mysql_username = local.mysql_database
 
-  s3_bucket_name = var.platform_subdomain != "local" ? "${local.environment_prefix}${var.platform_subdomain}.${var.root_domain}" : "${local.environment_prefix}${var.root_domain}"
+  # The names of the environment's AWS resources whose names are unique in the
+  # whole account rather than in a region: IAM users, roles and policies, the
+  # CloudFront response headers policy, and the uptime alarms in us-east-1. An
+  # installation whose namespace exists in several regions (smarter-console-prod
+  # in ca-central-1, us-east-2 and eu-central-2) adds var.region_code to them,
+  # e.g. smarter-console-prod-use2. Others keep the namespace alone.
+  global_resource_name = var.region_code == "" ? local.environment_namespace : "${local.environment_namespace}-${var.region_code}"
+
+  # The hosted zone that delegates environment_platform_domain (route53.tf).
+  parent_zone_name = var.parent_zone_name == "" ? var.root_domain : var.parent_zone_name
+
+  # S3 bucket names are unique across all of AWS, so the bucket is named after the
+  # environment's whole platform domain, which includes the region of a regional
+  # installation: alpha.platform.example.com, ca-central-1.console.example.com.
+  s3_bucket_name = var.platform_subdomain != "local" ? local.environment_platform_domain : "${local.environment_prefix}${var.root_domain}"
   # alpha.platform.example.com or local.example.com
   s3_backup_bucket_name = "backups.${local.s3_bucket_name}"
   # backups.alpha.platform.example.com: private, see s3.tf

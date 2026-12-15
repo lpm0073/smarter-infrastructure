@@ -75,7 +75,8 @@ that this project creates, as there could be unintended consequences.**
 - [.env](./.env.example)
 - [aws/global.hcl](./aws/global.hcl)
 - [aws/terragrunt.hcl](./aws/terragrunt.hcl)
-- [aws/stack/stack.hcl](./aws/stack/stack.hcl)
+- [aws/regions/ca-central-1/global.hcl](./aws/regions/ca-central-1/global.hcl)
+- [aws/regions/ca-central-1/stack/stack.hcl](./aws/regions/ca-central-1/stack/stack.hcl)
 
 ### Environment Variables
 
@@ -188,7 +189,7 @@ with "not found", so `terragrunt plan` refuses to run with either one empty.
 Build the Kubernetes Cluster
 
 ```console
-cd aws/stack/
+cd aws/regions/ca-central-1/stack/
 terragrunt run --all init
 terragrunt run --all plan
 terragrunt run --all apply
@@ -201,10 +202,80 @@ removed.
 Build a Smarter Environment
 
 ```console
-cd aws/environments/prod
+cd aws/regions/ca-central-1/ubc/prod
 terragrunt init
 terragrunt apply
 ```
+
+### Regions, Installations and Environments
+
+Each cluster has a folder of its own, `aws/regions/<aws region>/`, with a
+`stack/` folder (the cluster), a [global.hcl](./aws/regions/us-east-2/global.hcl),
+and a folder for each Smarter installation on the cluster, whose folders are its
+environments:
+
+```text
+aws/regions/ca-central-1/
+├── global.hcl          the region and its cluster
+├── stack/              the cluster: vpc, kubernetes, its add-ons
+├── ubc/                a dedicated installation: one customer's own Smarter
+│   ├── installation.hcl
+│   ├── prod/           ubc.smarter.sh
+│   └── alpha/          alpha.ubc.smarter.sh
+├── console/            the region's multi-tenant installation
+│   ├── installation.hcl
+│   └── prod/           ca-central-1.console.smarter.sh
+└── local/              the AWS resources of local.smarter.sh (docker-compose)
+```
+
+`global.hcl` reads [aws/global.hcl](./aws/global.hcl), and so `.env`, for the
+account's values, and sets the region's own: the region, a short region code
+(`use2`), the cluster's name, the availability zones and the Terraform state
+bucket. Each stack reads the `global.hcl` nearest to it. The first cluster,
+[ca-central-1](./aws/regions/ca-central-1/global.hcl), keeps the values that
+`.env` gives it, and the state keys its stacks had before they moved there
+(`state_key_prefix`, `state_key_renames`).
+
+An installation's `installation.hcl` holds what its environments share: its
+domain, its zone and the first part of its namespaces. Each environment's
+`terragrunt.hcl` adds the environment, and the cluster-wide add-ons
+(metrics-server, KEDA, the stateful node group) in the one environment that
+installs them for the whole cluster. There are two kinds of installation:
+
+- **The multi-tenant one**, `console/`, in every region, at
+  `https://<aws region>.console.<ROOT_DOMAIN>` after the AWS console's own
+  convention, and its other environments at
+  `https://alpha.<aws region>.console.<ROOT_DOMAIN>`. Its
+  [installation.hcl](./aws/regions/ca-central-1/console/installation.hcl) is the
+  same file in every region. Its namespaces, `smarter-console-<environment>`, exist
+  in every region, so their account-wide AWS resources (IAM, CloudFront, the uptime
+  alarms) carry the region code, e.g. `smarter-console-prod-use2-deploy`. Their
+  zones are delegated from `console.<ROOT_DOMAIN>`, which
+  [aws/shared/console_dns](./aws/shared/console_dns/terragrunt.hcl) creates.
+- **A dedicated one**, such as [ubc](./aws/regions/ca-central-1/ubc/installation.hcl),
+  one customer's own Smarter at `https://<subdomain>.<ROOT_DOMAIN>`, in whichever
+  region is closest to the customer. Copy `ubc/` into the region, and change its
+  `installation.hcl`.
+
+To add an environment, copy one of the installation's environment folders and
+change its `environment`. A new region starts with its cluster, then its
+multi-tenant installation, after `console_dns`:
+
+```console
+cd aws/shared/console_dns
+terragrunt apply
+
+cd ../../regions/us-east-2/stack
+terragrunt run --all apply
+
+cd ../console/prod
+terragrunt apply
+```
+
+Each environment creates its own namespace's Kubernetes network policies
+([network_policy.tf](./aws/terraform/smarter/network_policy.tf)) when its
+`terragrunt.hcl` sets `enable_network_policies`. Calico, which enforces them, is
+installed once per cluster by the kubernetes stack.
 
 Configure kubectl for use in your local development environment
 

@@ -547,6 +547,25 @@ resource "aws_ecr_repository_creation_template" "pull_through_cache" {
   })
 }
 
+# Scans every Docker Hub image that this region's pull-through cache stores,
+# Smarter's own (docker-hub/mcdaniel0073/smarter) among them, for known
+# vulnerabilities, with ECR's free basic scanning, when the image arrives in the
+# cache. Smarter's image used to be scanned in each environment's own ECR
+# repository, which no longer exists: every installation now pulls the one image
+# on Docker Hub. This is the registry's scanning configuration, one per account
+# and region, so it replaces any that was set by hand.
+resource "aws_ecr_registry_scanning_configuration" "pull_through_cache" {
+  scan_type = "BASIC"
+
+  rule {
+    scan_frequency = "SCAN_ON_PUSH"
+    repository_filter {
+      filter      = "docker-hub/*"
+      filter_type = "WILDCARD"
+    }
+  }
+}
+
 
 #==============================================================================
 # Certificate Manager Route53 Update Policy

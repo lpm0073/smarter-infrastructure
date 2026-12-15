@@ -1,29 +1,64 @@
 ---
 name: smarter-infrastructure-development
-description: Start here for any change to the smarter-infrastructure repository (Terraform modules under aws/terraform, Terragrunt stacks under aws/stack and aws/environments, global.hcl, stack.hcl, Helm releases of cluster add-ons, IAM, Route53, S3, ECR, EKS node groups, network policies). Gives the layout of the Terragrunt hierarchy, how inputs and dependencies flow, the apply order, the conventions to copy, and an index of the narrower skills.
+description: Start here for any change to the smarter-infrastructure repository (Terraform modules under aws/terraform, Terragrunt stacks under aws/regions/<region>/stack and aws/regions/<region>/<installation>/<env>, installation.hcl, global.hcl, stack.hcl, Helm releases of cluster add-ons, IAM, Route53, S3, ECR, EKS node groups, network policies). Gives the layout of the Terragrunt hierarchy, how inputs and dependencies flow, the apply order, the conventions to copy, and an index of the narrower skills.
 ---
 
 # smarter-infrastructure Development
 
 This repository builds the AWS infrastructure for the Smarter platform with
-Terraform modules, wired together and configured by Terragrunt. One VPC and
-one EKS cluster are shared by every environment. Each environment (`alpha`,
-`prod`, ...) adds a namespace and its own AWS resources on top.
+Terraform modules, wired together and configured by Terragrunt. Each region
+has one VPC and one EKS cluster, shared by every Smarter installation on it:
+the region's multi-tenant one (`console`) and any dedicated ones (a customer's
+own, such as `ubc`). Each environment of an installation (`prod`, `alpha`)
+adds a namespace and its own AWS resources on top.
 
 ## The Terragrunt hierarchy
 
 ```text
 .env                               values for this installation (never read it)
-└── aws/global.hcl                 get_env() calls, derived names, global tags
+└── aws/global.hcl                 get_env() calls, derived names, global tags (the account)
     └── aws/terragrunt.hcl         provider + S3 remote state for every stack
-        ├── aws/stack/stack.hcl    cluster settings: k8s version, node group
-        │   ├── aws/stack/vpc                     -> aws/terraform/vpc
-        │   ├── aws/stack/kubernetes              -> aws/terraform/kubernetes
-        │   ├── aws/stack/kubernetes_ingress      -> aws/terraform/kubernetes_ingress
-        │   ├── aws/stack/kubernetes_cert_manager -> aws/terraform/kubernetes_cert_manager
-        │   └── aws/stack/kubernetes_descheduler  -> aws/terraform/kubernetes_descheduler
-        └── aws/environments/<env>                -> aws/terraform/smarter
+        ├── aws/shared/console_dns                -> aws/terraform/route53 (console.<root>)
+        └── aws/regions/<aws region>/             one folder per cluster
+            ├── global.hcl                        reads aws/global.hcl, sets the region's values
+            ├── stack/stack.hcl                   cluster settings: k8s version, node group
+            ├── stack/vpc                         -> aws/terraform/vpc
+            ├── stack/kubernetes                  -> aws/terraform/kubernetes
+            ├── stack/kubernetes_ingress          -> aws/terraform/kubernetes_ingress
+            ├── stack/kubernetes_cert_manager     -> aws/terraform/kubernetes_cert_manager
+            ├── stack/kubernetes_descheduler      -> aws/terraform/kubernetes_descheduler
+            ├── <installation>/installation.hcl   the installation's domain, zone, namespace base
+            ├── <installation>/<env>              -> aws/terraform/smarter
+            └── local                             -> aws/terraform/smarter (ca-central-1 only)
 ```
+
+- **One folder per cluster.** `aws/regions/<aws region>/global.hcl` takes the
+  account's values from `aws/global.hcl` and sets the region's: `aws_region`,
+  `platform_region` (a short code, `use2`), `region_code`, `cluster_name`,
+  `availability_zones`, `state_bucket` and `create_services_subdomain`. It
+  must define every local that `aws/global.hcl` does. ca-central-1 is the
+  first cluster: its `global.hcl` passes the account file's values through
+  unchanged, and its `state_key_prefix` and `state_key_renames` keep the state
+  keys its stacks had as `aws/stack/*` and `aws/environments/*`. Don't rename
+  anything there. The other regions' clusters are named after the region
+  alone (`smarter-use2-<id>`), not after an installation.
+- **One folder per installation, one per environment.** An installation's
+  `installation.hcl` sets `namespace_base` and an `inputs` map (domain, api
+  domain, parent zone, `region_code`, tags) that its environments merge after
+  `global.hcl` and `stack.hcl`. An environment's `terragrunt.hcl` adds only
+  `environment`, `environment_name` and the cluster-wide add-ons
+  (`install_metrics_server`, `install_keda`, the stateful node group), which
+  exactly one environment per cluster sets: ubc/prod in ca-central-1,
+  console/prod elsewhere. The clusters' stack folders differ only in `stack.hcl`; a
+  change to a stack's `terragrunt.hcl` is made in every region.
+- **Multi-tenant installations** (`console/`, at
+  `<aws region>.console.<root domain>`, and `alpha.<aws region>.console...`)
+  have the namespaces `smarter-console-<env>` in every region. Their
+  `installation.hcl` is the same file in every region. Names that are unique in the whole
+  account (IAM, CloudFront, the us-east-1 uptime alarms) use
+  `local.global_resource_name`, which adds `region_code`. Kubernetes names,
+  groups and service-account subjects use `local.environment_namespace`. Use
+  the same split for a new resource.
 
 - A stack's `terragrunt.hcl` reads `global.hcl` and `stack.hcl` with
   `read_terragrunt_config(find_in_parent_folders(...))`, `include`s the root
@@ -43,11 +78,12 @@ one EKS cluster are shared by every environment. Each environment (`alpha`,
 | Module                    | Owns                                                                                                                                                                                                         |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `vpc`                     | The VPC and subnets (terraform-aws-modules/vpc), NAT gateway, S3 gateway endpoint, services subdomain                                                                                                        |
-| `kubernetes`              | EKS (terraform-aws-modules/eks), node group, add-ons, IRSA roles, cluster autoscaler, Calico and the network policies (`network_policy.tf`), gp3 storage class, ECR pull-through cache                       |
+| `kubernetes`              | EKS (terraform-aws-modules/eks), node group, add-ons, IRSA roles, cluster autoscaler, Calico (`network_policy.tf`), gp3 storage class, ECR pull-through cache                                                 |
 | `kubernetes_ingress`      | Traefik and its CRDs, and the DNS records that point at its load balancer                                                                                                                                    |
 | `kubernetes_cert_manager` | cert-manager and its IRSA role for Route53 DNS-01 challenges                                                                                                                                                 |
+| `route53`                 | A hosted zone and its delegation from its parent (`console.<root domain>`)                                                                                                                                  |
 | `kubernetes_descheduler`  | The descheduler                                                                                                                                                                                              |
-| `smarter`                 | One environment: namespace, Route53 zones and records, ACM, CloudFront, S3 (public assets, private backups, private data exports), ECR repo, SES and its SMTP user, Kubernetes secrets, ingresses, issuers, Traefik middlewares |
+| `smarter`                 | One environment: namespace, its network policies (`network_policy.tf`, `enable_network_policies`), Route53 zones and records, ACM, CloudFront, S3 (public assets, private backups, private data exports), SES and its SMTP user, Kubernetes secrets, ingresses, issuers, Traefik middlewares |
 
 ## Dependencies and apply order
 
@@ -56,7 +92,8 @@ reads `vpc`; the three add-on stacks read `vpc` and `kubernetes` (for
 `ecr_pull_through_cache`, among others). Environments read the cluster through
 data sources (`aws_eks_cluster`, the Traefik service), so they come last.
 
-Apply order: `vpc` → `kubernetes` → the add-on stacks → `environments/<env>`.
+Apply order: `stack/vpc` → `stack/kubernetes` → the add-on stacks → `<installation>/<env>`.
+`aws/shared/console_dns` goes before any `console/<env>`.
 
 When you add a `dependency`, give it `mock_outputs` for every output you read,
 and `mock_outputs_allowed_terraform_commands = ["init", "validate", "destroy"]`,
@@ -105,7 +142,7 @@ and the stacks can't be destroyed in reverse order.
 
 The Smarter Helm chart (`../smarter/helm`) and the deploy action
 (`../smarter-deploy`) consume what this repository creates: the namespace, the
-secrets, the buckets, the ECR repository. A new or renamed output usually needs
+secrets, the buckets. A new or renamed output usually needs
 a companion change there. Read that repository's `CLAUDE.md` first, follow its
 rules, and say in your summary which change must be deployed first.
 

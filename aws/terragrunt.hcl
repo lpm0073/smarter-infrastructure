@@ -7,6 +7,13 @@ locals {
   # FIX NOTE: platform_name is unnecessarily being recast here as the customer name
   # whereas the intention is for platform_name to equal 'smarter'
   platform_name   = local.global_vars.locals.shared_resource_identifier
+
+  # The key of the stack's Terraform state: its folder, less its region's
+  # state_key_prefix, or the key that its region's state_key_renames gives that
+  # folder. ca-central-1's stacks keep the keys they had before they moved under
+  # aws/regions/ (stack/vpc, environments/prod, ...).
+  state_path = trimprefix(path_relative_to_include(), local.global_vars.locals.state_key_prefix)
+  state_key  = lookup(local.global_vars.locals.state_key_renames, local.state_path, local.state_path)
 }
 
 # Generate an AWS provider block
@@ -28,8 +35,8 @@ remote_state {
   backend = "s3"
   config = {
     encrypt        = false
-    bucket         = "${local.aws_account_id}-terraform-tfstate-${local.platform_name}"
-    key            = "${path_relative_to_include()}/terraform.tfstate"
+    bucket         = local.global_vars.locals.state_bucket
+    key            = "${local.state_key}/terraform.tfstate"
     region         = local.aws_region
     s3_bucket_tags = {
       Terraform       = "true"

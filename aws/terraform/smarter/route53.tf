@@ -24,11 +24,13 @@ data "kubernetes_service_v1" "traefik" {
 }
 
 # -----------------------------------------------------------------------------
-# root Domain: smarter.sh
-# this is created manually in the AWS Route53 console
+# The zone that delegates the environment's domain: the root domain, smarter.sh,
+# which is created manually in the AWS Route53 console, or var.parent_zone_name,
+# e.g. console.smarter.sh for ca-central-1.console.smarter.sh, which the
+# aws/shared/console_dns stack creates.
 # -----------------------------------------------------------------------------
-data "aws_route53_zone" "root_domain" {
-  name = var.root_domain
+data "aws_route53_zone" "parent_zone" {
+  name = local.parent_zone_name
 }
 
 # -----------------------------------------------------------------------------
@@ -47,7 +49,7 @@ resource "aws_route53_zone" "environment_platform_domain" {
 }
 
 resource "aws_route53_record" "environment_platform_domain_ns" {
-  zone_id = data.aws_route53_zone.root_domain.zone_id
+  zone_id = data.aws_route53_zone.parent_zone.zone_id
   name    = local.environment_platform_domain
   type    = "NS"
   ttl     = "3600"

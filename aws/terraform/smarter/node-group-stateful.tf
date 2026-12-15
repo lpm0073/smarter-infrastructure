@@ -127,7 +127,7 @@ data "aws_iam_policy_document" "stateful_node_cloudwatch_agent" {
 resource "aws_iam_policy" "stateful_node_cloudwatch_agent" {
   count = var.stateful_node_group_enabled ? 1 : 0
 
-  name        = "${local.environment_namespace}-stateful-node-cloudwatch-agent"
+  name        = "${local.global_resource_name}-stateful-node-cloudwatch-agent"
   description = "Lets the CloudWatch agent on the ${local.environment_namespace} stateful node publish memory and disk metrics"
   policy      = data.aws_iam_policy_document.stateful_node_cloudwatch_agent[0].json
   tags        = var.tags
@@ -151,7 +151,7 @@ module "stateful_node_group" {
   # may be at most 38 characters, so it's set here rather than left to the
   # module's default of <name>-eks-node-group-.
   name          = "${var.environment_name}-stateful"
-  iam_role_name = "${var.environment_name}-stateful"
+  iam_role_name = "${local.global_resource_name}-stateful"
 
   # ON_DEMAND: never reclaimed. Changing capacity_type replaces the node group.
   capacity_type  = "ON_DEMAND"

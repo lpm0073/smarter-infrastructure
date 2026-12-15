@@ -15,7 +15,7 @@ data "aws_iam_policy_document" "ses_sender" {
 }
 
 resource "aws_iam_user" "smtp_user" {
-  name = "${local.environment_namespace}_smtp_user"
+  name = "${local.global_resource_name}_smtp_user"
   tags = local.tags
 }
 
@@ -24,7 +24,7 @@ resource "aws_iam_access_key" "smtp_user" {
 }
 
 resource "aws_iam_policy" "ses_sender" {
-  name        = "${local.environment_namespace}_ses_sender"
+  name        = "${local.global_resource_name}_ses_sender"
   description = "Smarter: allow sending e-mails via Simple Email Service"
   policy      = data.aws_iam_policy_document.ses_sender.json
   tags        = local.tags

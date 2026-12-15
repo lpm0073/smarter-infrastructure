@@ -2,43 +2,32 @@
 # written by: Lawrence McDaniel
 #             https://lawrencemcdaniel.com/
 #
-# date:       July-2023
+# date:       Dec-2026
 #
-# usage:      Smarter app infrastructure - ECR repository for container images
-#             built by the CI/CD pipeline. Only used when the deploying from
-#             source code as opposed to DockerHub.
+# usage:      Until December 2026, each environment had an ECR repository of
+#             its own (smarter-ubc-prod, smarter-ubc-alpha, smarter-local),
+#             which smarter's Build workflow pushed that environment's image
+#             to. Now Build pushes one image, to Docker Hub, and every
+#             installation's cluster pulls it through its ECR pull-through
+#             cache (the kubernetes stack). These blocks take the repositories
+#             out of the state without deleting them: a repository that holds
+#             images can't be destroyed. Delete them by hand, once nothing
+#             deploys from them:
+#               aws ecr delete-repository --force --repository-name <name>
 #------------------------------------------------------------------------------
 
-resource "aws_ecr_repository" "smarter" {
-  name                 = local.ecr_repository_name
-  image_tag_mutability = "MUTABLE"
+removed {
+  from = aws_ecr_lifecycle_policy.smarter
 
-  image_scanning_configuration {
-    scan_on_push = true
+  lifecycle {
+    destroy = false
   }
-  tags = local.tags
-
 }
 
-resource "aws_ecr_lifecycle_policy" "smarter" {
-  repository = aws_ecr_repository.smarter.name
+removed {
+  from = aws_ecr_repository.smarter
 
-  policy = <<EOF
-      {
-        "rules": [
-          {
-            "rulePriority": 1,
-            "description": "Keep last 10 images",
-            "selection": {
-              "tagStatus": "any",
-              "countType": "imageCountMoreThan",
-              "countNumber": 10
-            },
-            "action": {
-              "type": "expire"
-            }
-          }
-        ]
-      }
-      EOF
+  lifecycle {
+    destroy = false
+  }
 }

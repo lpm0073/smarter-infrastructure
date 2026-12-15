@@ -86,8 +86,16 @@ variable "services_subdomain" {
   type = string
 }
 
+variable "create_services_subdomain" {
+  description = "create the services_subdomain zone and its delegation. One per AWS account: false for every cluster but the first (route53.tf)"
+  type        = bool
+  default     = true
+}
+
 variable "platform_api_domain" {
-  type = string
+  description = "Unused: the vpc module creates no record for it. Every global.hcl passes its locals to every stack, so it has a default for the regions that define none."
+  type        = string
+  default     = ""
 }
 
 variable "single_nat_gateway" {

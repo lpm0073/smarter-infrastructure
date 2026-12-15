@@ -59,6 +59,49 @@ locals {
 
     shared_resource_namespace  = "${local.shared_resource_identifier}-${local.aws_region}-${local.shared_resource_identifier}"
     services_subdomain         = "services.${local.root_domain}"
+
+    ###############################################################################
+    # Regions
+    #
+    # This file describes the account. Its regional values are those of the first
+    # cluster, in AWS_REGION. Every cluster has a folder of its own,
+    # aws/regions/<aws region>/, whose global.hcl reads this file: the first
+    # cluster's (ca-central-1) keeps these values, the others replace the values
+    # below, and the region's own (aws_region, cluster_name, ...). Every stack
+    # reads the global.hcl nearest to it; only aws/shared/* reads this one.
+    ###############################################################################
+
+    # A short code of the region, for the names of account-wide resources that the
+    # same installation has in several regions (IAM, CloudFront). Empty here: the
+    # first cluster's installations keep the names they have.
+    region_code                = ""
+
+    # The VPC's availability zones. ca-central-1 has no "c" zone.
+    availability_zones         = ["${local.aws_region}a", "${local.aws_region}b", "${local.aws_region}d"]
+
+    # services.<root domain> is one zone for the whole account, created by the first
+    # cluster's vpc stack only (aws/terraform/vpc/route53.tf).
+    create_services_subdomain  = true
+
+    # The S3 bucket of this cluster's Terraform state (aws/terragrunt.hcl). Bucket
+    # names are unique across all of AWS, so each region's is named for it.
+    state_bucket               = "${local.aws_account_id}-terraform-tfstate-${local.shared_resource_identifier}"
+
+    # What aws/terragrunt.hcl takes off a stack's folder to make its state's key.
+    # Only aws/regions/ca-central-1 sets it, and state_key_renames, see its global.hcl.
+    state_key_prefix           = ""
+    state_key_renames          = {}
+
+    ###############################################################################
+    # Multi-tenant installations
+    #
+    # One per region, at <aws region>.console.<root domain>, e.g.
+    # ca-central-1.console.smarter.sh, after the AWS console's own convention. The
+    # aws/shared/console_dns stack creates console.<root domain>, and each
+    # installation delegates its own zone from it.
+    ###############################################################################
+    console_subdomain          = "console"
+    console_domain             = "${local.console_subdomain}.${local.root_domain}"
 }
 
 inputs = {
