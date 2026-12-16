@@ -137,6 +137,15 @@ and the stacks can't be destroyed in reverse order.
   that differs per installation belongs in `.env` via `global.hcl`.
 - **DNS:** the root domain's A record belongs to the marketing site. Platform
   and API hosts point at the Traefik load balancer.
+- **Traefik serves more than Smarter.** The clusters also host other sites,
+  WordPress among them, in their own namespaces. A Traefik route or middleware
+  with no `Host()` matcher, or one attached to an entry point, applies to all of
+  them. Never write one. List every host first
+  (`kubectl get ingress -A`, and `get ingressroute -A`), and match Smarter's
+  own hosts explicitly. On 2026-12-16 an edge route for probe paths (`*.php`,
+  `wp-*`) with no host matcher returned 404 for every WordPress site's
+  `wp-admin`, `wp-content` and `wp-includes` for about 25 minutes
+  (smarter-sh/smarter#1282).
 
 ## Other repositories
 

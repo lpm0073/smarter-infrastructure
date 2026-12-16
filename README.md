@@ -24,6 +24,14 @@ packages for [Traefik](https://traefik.io/traefik) and [Cert-Manager](https://ce
 support behind traditional TLS-terminated ingresses. Terraform tags all
 resources for tracking purposes.
 
+Each cluster also keeps Traefik's log of intrusion probes (requests answered
+400, 403, 404 or 429, or for no known host) in a small Loki in the `traefik`
+namespace, for 14 days (`aws/terraform/kubernetes_ingress/ingress_log.tf`).
+Ordinary users' requests are dropped before they are stored. It is the only
+record of where a probe came from, which the intrusion reports of
+smarter-sh/automation read with `kubectl port-forward`. The lines hold the
+probing clients' IP addresses, so the retention is deliberately short.
+
 This infrastructure is designed to host multiple Smarter environments on the same
 Kubernetes cluster (ie alpha, beta, next, prod). Additional envionment-specific
 AWS resources that this project fully manages include:
