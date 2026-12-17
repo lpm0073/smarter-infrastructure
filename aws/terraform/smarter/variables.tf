@@ -86,6 +86,35 @@ variable "enable_network_policies" {
   default     = false
 }
 
+variable "rate_limit_average" {
+  description = "Requests a second that one client address may send to this environment's hosts, on average, per Traefik replica (templates/traefik-middleware-ratelimit.yaml.tpl). Clients behind one NAT, such as a classroom, share it."
+  type        = number
+  default     = 100
+}
+
+variable "rate_limit_burst" {
+  description = "The most requests one client address may send at once, above rate_limit_average (templates/traefik-middleware-ratelimit.yaml.tpl)."
+  type        = number
+  default     = 300
+}
+
+variable "in_flight_requests" {
+  description = "The most requests one client address may have open at the same time, streamed chat replies and terminal sessions included (templates/traefik-middleware-inflightreq.yaml.tpl). Clients behind one NAT, such as a classroom, share it."
+  type        = number
+  default     = 50
+}
+
+variable "client_ip_depth" {
+  description = "Behind a CDN, which address the platform and api hosts' limit middlewares count: the n-th from the right of X-Forwarded-For (1 behind CloudFront). 0, the default, counts the address that connected, which the load balancer passes with proxy protocol. Set it together with the kubernetes_ingress stack's trusted_proxy_cidrs or trust_cloudfront, which decide whose X-Forwarded-For Traefik keeps. The ingresses that Smarter creates itself, which the CDN doesn't front, always count the address that connected."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.client_ip_depth >= 0 && floor(var.client_ip_depth) == var.client_ip_depth
+    error_message = "client_ip_depth must be a whole number, 0 or more."
+  }
+}
+
 variable "install_metrics_server" {
   description = "install metrics-server, which the cluster's HPAs need. One per cluster: set true in exactly one environment that shares it"
   type        = bool

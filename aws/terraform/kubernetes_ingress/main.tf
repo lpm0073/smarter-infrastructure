@@ -19,9 +19,26 @@
 #   helm show all traefik/traefik
 #   helm show values traefik/traefik
 #------------------------------------------------------------------------------
+# The addresses CloudFront connects to its origins from, when trust_cloudfront is on. AWS publishes them
+# as the CLOUDFRONT_ORIGIN_FACING service of ip-ranges.json: about 50 IPv4 ranges, a subset of all of
+# CloudFront's. The list changes now and then, and the next plan shows the difference.
+data "aws_ip_ranges" "cloudfront_origin_facing" {
+  count    = var.trust_cloudfront ? 1 : 0
+  services = ["cloudfront_origin_facing"]
+}
+
 locals {
+  # The addresses whose X-Forwarded-For header Traefik keeps. From any other address, Traefik replaces
+  # the header with the address that connected, so a client can't claim another one. 192.168.0.0/20 is
+  # the VPC: the load balancer's own nodes. A CDN in front of the load balancer must be added here, or
+  # every request through it looks like it came from the CDN, and the per-client limits of the smarter
+  # module (its client_ip_depth) count the whole CDN as one client.
+  cloudfront_cidrs     = var.trust_cloudfront ? data.aws_ip_ranges.cloudfront_origin_facing[0].cidr_blocks : []
+  forwarded_trusted_ip = distinct(concat(["192.168.0.0/20"], var.trusted_proxy_cidrs, local.cloudfront_cidrs))
+
   templatefile_traefik_values = templatefile("${path.module}/templates/traefik-values.yaml.tpl", {
-    docker_hub_registry = var.ecr_pull_through_cache["docker-hub"]
+    docker_hub_registry  = var.ecr_pull_through_cache["docker-hub"]
+    forwarded_trusted_ip = local.forwarded_trusted_ip
   })
   namespace = "traefik"
   tags = merge(

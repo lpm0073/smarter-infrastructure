@@ -26,6 +26,11 @@ locals {
   # the promise for this long whatever the server does later, so a mistake costs an hour at most. Raise it
   # (a year is 31536000) once HTTPS has been reliable. See templates/traefik-middleware-hsts.yaml.tpl.
   hsts_seconds = 3600
+
+  # The limit middlewares that the platform and api ingresses name. Behind a CDN (client_ip_depth more
+  # than 0), they count the client's address from X-Forwarded-For. See
+  # templates/traefik-middleware-ratelimit.yaml.tpl.
+  platform_limit_suffix = var.client_ip_depth > 0 ? "-proxied" : ""
 }
 
 resource "kubernetes_manifest" "platform_ingress" {
@@ -37,6 +42,8 @@ resource "kubernetes_manifest" "platform_ingress" {
     environment_namespace = local.environment_namespace
     platform_domain       = "${var.platform_subdomain}.${var.root_domain}"
     platform_api_domain   = var.platform_api_domain
+    ratelimit_name        = "ratelimit${local.platform_limit_suffix}"
+    inflightreq_name      = "inflightreq${local.platform_limit_suffix}"
   }))
 
   # Terraform owns this ingress. A hand-made change, e.g. a kubectl patch in an incident, takes ownership
@@ -46,12 +53,16 @@ resource "kubernetes_manifest" "platform_ingress" {
     force_conflicts = true
   }
 
-  # The ingress names the hsts middleware. Traefik drops a router whose middleware doesn't exist, so the
-  # host would answer 404 until it does.
+  # The ingress names the hsts and limit middlewares. Traefik drops a router whose middleware doesn't
+  # exist, so the host would answer 404 until they do.
   depends_on = [
     kubernetes_namespace_v1.smarter,
     aws_route53_zone.environment_platform_domain,
-    kubernetes_manifest.traefik-middleware-hsts
+    kubernetes_manifest.traefik-middleware-hsts,
+    kubernetes_manifest.traefik-middleware-ratelimit,
+    kubernetes_manifest.traefik-middleware-inflightreq,
+    kubernetes_manifest.traefik-middleware-ratelimit-proxied,
+    kubernetes_manifest.traefik-middleware-inflightreq-proxied
   ]
 }
 
@@ -64,6 +75,8 @@ resource "kubernetes_manifest" "api_ingress" {
     environment_namespace = local.environment_namespace
     platform_domain       = "${var.platform_subdomain}.${var.root_domain}"
     platform_api_domain   = var.platform_api_domain
+    ratelimit_name        = "ratelimit${local.platform_limit_suffix}"
+    inflightreq_name      = "inflightreq${local.platform_limit_suffix}"
   }))
 
   # See platform_ingress.
@@ -74,7 +87,11 @@ resource "kubernetes_manifest" "api_ingress" {
   # See platform_ingress.
   depends_on = [
     aws_route53_zone.environment_api_domain,
-    kubernetes_manifest.traefik-middleware-hsts
+    kubernetes_manifest.traefik-middleware-hsts,
+    kubernetes_manifest.traefik-middleware-ratelimit,
+    kubernetes_manifest.traefik-middleware-inflightreq,
+    kubernetes_manifest.traefik-middleware-ratelimit-proxied,
+    kubernetes_manifest.traefik-middleware-inflightreq-proxied
   ]
 }
 
@@ -111,6 +128,75 @@ resource "kubernetes_manifest" "traefik-middleware-hsts" {
     app_name              = local.platform_name
     environment_namespace = local.environment_namespace
     sts_seconds           = local.hsts_seconds
+  }))
+
+  depends_on = [
+    kubernetes_namespace_v1.smarter
+  ]
+}
+
+# The per-client limits. They are always created, in every environment: Smarter names them in the
+# ingresses it creates itself, for deployed chatbots (apps/llmclient/k8s/ingress.yaml.tpl) and LLM hosts
+# (apps/llmhost/services/renderer.py), and Traefik drops a router whose middleware doesn't exist. So apply
+# this module before deploying a Smarter release that names them. They count the address that connected;
+# see their templates.
+resource "kubernetes_manifest" "traefik-middleware-ratelimit" {
+  manifest = yamldecode(templatefile("${path.module}/templates/traefik-middleware-ratelimit.yaml.tpl", {
+    name                  = "ratelimit"
+    app_name              = local.platform_name
+    environment_namespace = local.environment_namespace
+    average               = var.rate_limit_average
+    burst                 = var.rate_limit_burst
+    client_ip_depth       = 0
+  }))
+
+  depends_on = [
+    kubernetes_namespace_v1.smarter
+  ]
+}
+
+resource "kubernetes_manifest" "traefik-middleware-inflightreq" {
+  manifest = yamldecode(templatefile("${path.module}/templates/traefik-middleware-inflightreq.yaml.tpl", {
+    name                  = "inflightreq"
+    app_name              = local.platform_name
+    environment_namespace = local.environment_namespace
+    amount                = var.in_flight_requests
+    client_ip_depth       = 0
+  }))
+
+  depends_on = [
+    kubernetes_namespace_v1.smarter
+  ]
+}
+
+# The same limits, counting the client's address from X-Forwarded-For, for the platform and api hosts
+# behind a CDN. Only those two ingresses name them.
+resource "kubernetes_manifest" "traefik-middleware-ratelimit-proxied" {
+  count = var.client_ip_depth > 0 ? 1 : 0
+
+  manifest = yamldecode(templatefile("${path.module}/templates/traefik-middleware-ratelimit.yaml.tpl", {
+    name                  = "ratelimit-proxied"
+    app_name              = local.platform_name
+    environment_namespace = local.environment_namespace
+    average               = var.rate_limit_average
+    burst                 = var.rate_limit_burst
+    client_ip_depth       = var.client_ip_depth
+  }))
+
+  depends_on = [
+    kubernetes_namespace_v1.smarter
+  ]
+}
+
+resource "kubernetes_manifest" "traefik-middleware-inflightreq-proxied" {
+  count = var.client_ip_depth > 0 ? 1 : 0
+
+  manifest = yamldecode(templatefile("${path.module}/templates/traefik-middleware-inflightreq.yaml.tpl", {
+    name                  = "inflightreq-proxied"
+    app_name              = local.platform_name
+    environment_namespace = local.environment_namespace
+    amount                = var.in_flight_requests
+    client_ip_depth       = var.client_ip_depth
   }))
 
   depends_on = [

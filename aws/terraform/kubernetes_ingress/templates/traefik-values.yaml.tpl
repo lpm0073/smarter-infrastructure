@@ -14,7 +14,9 @@ ports:
     protocol: TCP
     forwardedHeaders:
       trustedIPs:
-        - "192.168.0.0/20"
+%{ for cidr in forwarded_trusted_ip ~}
+        - "${cidr}"
+%{ endfor ~}
     proxyProtocol:
       trustedIPs:
         - "192.168.0.0/20"
@@ -27,7 +29,9 @@ ports:
     protocol: TCP
     forwardedHeaders:
       trustedIPs:
-        - "192.168.0.0/20"
+%{ for cidr in forwarded_trusted_ip ~}
+        - "${cidr}"
+%{ endfor ~}
     proxyProtocol:
       trustedIPs:
         - "192.168.0.0/20"

@@ -57,6 +57,23 @@ variable "enable_edge_probe_block" {
   default     = false
 }
 
+variable "trusted_proxy_cidrs" {
+  description = "Address ranges of a proxy or CDN in front of the load balancer, whose X-Forwarded-For header Traefik keeps (main.tf, forwarded_trusted_ip). Set the smarter module's client_ip_depth to match, so its per-client limits count the client and not the proxy. For CloudFront, use trust_cloudfront instead."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for cidr in var.trusted_proxy_cidrs : can(cidrhost(cidr, 0))])
+    error_message = "trusted_proxy_cidrs must be CIDR ranges, such as 203.0.113.0/24."
+  }
+}
+
+variable "trust_cloudfront" {
+  description = "Keep the X-Forwarded-For header of requests from CloudFront's origin-facing addresses, which AWS publishes. Turn it on when CloudFront (with AWS WAF, for instance) sits in front of the load balancer, and set the smarter module's client_ip_depth to 1."
+  type        = bool
+  default     = false
+}
+
 variable "ingress_log_retention_hours" {
   description = "How long the ingress Loki keeps the probe log, in hours. The lines hold the addresses of clients that probed the cluster, so keep it short: long enough for the intrusion reports, and to compare a campaign's bursts over two weeks."
   type        = number
