@@ -11,6 +11,7 @@
 #             - Admin credentials for the Smarter app
 #             - Django secret key for the Smarter app
 #             - Fernet key that encrypts the Smarter app's Secrets
+#             - Fernet keys that encrypt the tool workers' tool calls in Redis
 #             - Redis password for the Smarter app
 #             - Redis ACL users' passwords (the tool worker's and the Extension worker's)
 #------------------------------------------------------------------------------
@@ -161,6 +162,64 @@ resource "kubernetes_secret_v1" "fernet_encryption_key" {
 
   data = {
     FERNET_ENCRYPTION_KEY = replace(replace(random_bytes.fernet_encryption_key[0].base64, "+", "-"), "/", "_")
+  }
+
+  depends_on = [kubernetes_namespace_v1.smarter]
+}
+
+# Two Fernet keys that encrypt tool calls while they wait in Redis (smarter
+# issue #1293).
+#
+# The platform sends tool calls to two workers through Redis: the tool worker
+# and the Extension worker. A tool call includes the credentials it needs, so
+# Smarter encrypts each call before queuing it, and the worker encrypts the
+# result it sends back. Each worker has its own key, so neither worker can read
+# the other's calls.
+#
+# The Smarter Helm chart reads these Secrets (infrastructureSecrets) and gives
+# each key only to the pods that need it (files/credentials.json).
+#
+# These keys don't protect stored data. A call stays in Redis for a few
+# seconds, so replacing a key only fails the calls that are in Redis at that
+# moment. To rotate a key without losing any calls, put the new key first in
+# the setting, followed by a comma and the old key.
+#
+# The local environment has no Secrets here: its keys are in docker-compose's .env.
+resource "random_bytes" "tool_call_encryption_key" {
+  count  = local.is_local_environment ? 0 : 1
+  length = 32
+}
+
+resource "kubernetes_secret_v1" "tool_call_encryption_keys" {
+  count = local.is_local_environment ? 0 : 1
+
+  metadata {
+    name      = "smarter-tool-call-encryption-keys"
+    namespace = local.environment_namespace
+  }
+
+  data = {
+    TOOL_CALL_ENCRYPTION_KEYS = replace(replace(random_bytes.tool_call_encryption_key[0].base64, "+", "-"), "/", "_")
+  }
+
+  depends_on = [kubernetes_namespace_v1.smarter]
+}
+
+resource "random_bytes" "extension_call_encryption_key" {
+  count  = local.is_local_environment ? 0 : 1
+  length = 32
+}
+
+resource "kubernetes_secret_v1" "extension_call_encryption_keys" {
+  count = local.is_local_environment ? 0 : 1
+
+  metadata {
+    name      = "smarter-extension-call-encryption-keys"
+    namespace = local.environment_namespace
+  }
+
+  data = {
+    EXTENSION_CALL_ENCRYPTION_KEYS = replace(replace(random_bytes.extension_call_encryption_key[0].base64, "+", "-"), "/", "_")
   }
 
   depends_on = [kubernetes_namespace_v1.smarter]
