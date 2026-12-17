@@ -27,10 +27,11 @@ locals {
   # (a year is 31536000) once HTTPS has been reliable. See templates/traefik-middleware-hsts.yaml.tpl.
   hsts_seconds = 3600
 
-  # The limit middlewares that the platform and api ingresses name. Behind a CDN (client_ip_depth more
-  # than 0), they count the client's address from X-Forwarded-For. See
-  # templates/traefik-middleware-ratelimit.yaml.tpl.
-  platform_limit_suffix = var.client_ip_depth > 0 ? "-proxied" : ""
+  # The limit middlewares that the platform and api ingresses name. Behind a CDN (a client_ip_depth more
+  # than 0), they count the client's address from X-Forwarded-For. CloudFront, with edge_waf_enabled
+  # (edge-waf.tf), is one proxy deep. See templates/traefik-middleware-ratelimit.yaml.tpl.
+  client_ip_depth       = var.edge_waf_enabled ? max(1, var.client_ip_depth) : var.client_ip_depth
+  platform_limit_suffix = local.client_ip_depth > 0 ? "-proxied" : ""
 }
 
 resource "kubernetes_manifest" "platform_ingress" {
@@ -172,7 +173,7 @@ resource "kubernetes_manifest" "traefik-middleware-inflightreq" {
 # The same limits, counting the client's address from X-Forwarded-For, for the platform and api hosts
 # behind a CDN. Only those two ingresses name them.
 resource "kubernetes_manifest" "traefik-middleware-ratelimit-proxied" {
-  count = var.client_ip_depth > 0 ? 1 : 0
+  count = local.client_ip_depth > 0 ? 1 : 0
 
   manifest = yamldecode(templatefile("${path.module}/templates/traefik-middleware-ratelimit.yaml.tpl", {
     name                  = "ratelimit-proxied"
@@ -180,7 +181,7 @@ resource "kubernetes_manifest" "traefik-middleware-ratelimit-proxied" {
     environment_namespace = local.environment_namespace
     average               = var.rate_limit_average
     burst                 = var.rate_limit_burst
-    client_ip_depth       = var.client_ip_depth
+    client_ip_depth       = local.client_ip_depth
   }))
 
   depends_on = [
@@ -189,14 +190,14 @@ resource "kubernetes_manifest" "traefik-middleware-ratelimit-proxied" {
 }
 
 resource "kubernetes_manifest" "traefik-middleware-inflightreq-proxied" {
-  count = var.client_ip_depth > 0 ? 1 : 0
+  count = local.client_ip_depth > 0 ? 1 : 0
 
   manifest = yamldecode(templatefile("${path.module}/templates/traefik-middleware-inflightreq.yaml.tpl", {
     name                  = "inflightreq-proxied"
     app_name              = local.platform_name
     environment_namespace = local.environment_namespace
     amount                = var.in_flight_requests
-    client_ip_depth       = var.client_ip_depth
+    client_ip_depth       = local.client_ip_depth
   }))
 
   depends_on = [

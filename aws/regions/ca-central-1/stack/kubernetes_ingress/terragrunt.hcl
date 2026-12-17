@@ -93,4 +93,9 @@ inputs = {
   aws_region         = local.aws_region
   cluster_name       = local.cluster_name
   ecr_pull_through_cache = dependency.kubernetes.outputs.ecr_pull_through_cache
+
+  # CloudFront and AWS WAF front ubc/prod's platform and api hosts (its
+  # edge_waf_enabled, smarter#1301), so keep the X-Forwarded-For of requests
+  # that come from CloudFront. The other regions have no fronted environment.
+  trust_cloudfront = true
 }

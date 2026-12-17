@@ -21,10 +21,11 @@ name both middlewares, so they must exist in every environment, and the
 them. Traefik drops a router whose middleware doesn't exist, and the
 host answers 404.
 
-This page describes how to put Amazon CloudFront, with an AWS WAF web
-ACL, in front of the load balancer for an environment's platform and api
-hosts, and what to change here so that the limits still count clients
-and not CloudFront.
+The `smarter` module can put Amazon CloudFront, with an AWS WAF web ACL,
+in front of an environment's platform and api hosts
+(`edge_waf_enabled`, in `aws/terraform/smarter/edge-waf.tf`). This page
+says what it builds, how to turn it on, and what to change so that the
+limits still count clients and not CloudFront.
 
 ## Why CloudFront and AWS WAF
 
@@ -52,58 +53,88 @@ buffer responses.
   keep going straight to the load balancer, so the limits of their
   Ingresses always count the address that connected.
 
-## Steps
+## What the module builds
 
-1. **The distribution.** Create a CloudFront distribution whose origin
-   is the load balancer's hostname, over HTTPS only, with the platform
-   and api hosts as alternate domain names and an ACM certificate (in
-   us-east-1) for them. Use the managed cache policy `CachingDisabled`
-   and the origin request policy `AllViewer`, so that every request, its
-   Host header, cookies and query string reach Smarter unchanged. Allow
-   every HTTP method. Traefik's own certificate for the host satisfies
-   CloudFront's check of the origin, because the Host header is passed
-   on.
-2. **The web ACL.** Create an AWS WAF web ACL with the CloudFront scope
-   (in us-east-1), with AWS managed rule groups such as the Core rule
-   set, Known bad inputs and the Amazon IP reputation list. Start every
-   rule group in Count mode, read what it matches for a week, then
-   switch them to Block one at a time. Attach the web ACL to the
-   distribution.
-3. **Trust CloudFront's X-Forwarded-For.** Behind CloudFront, every
-   request reaches Traefik from one of CloudFront's addresses. Set
-   `trust_cloudfront = true` in the cluster's `kubernetes_ingress`
-   stack, so that Traefik keeps the X-Forwarded-For header of requests
-   from CloudFront's origin-facing addresses, which AWS publishes. For
-   another CDN or proxy, list its ranges in `trusted_proxy_cidrs`
-   instead. Apply the stack.
-4. **Count the client, not CloudFront.** Set `client_ip_depth = 1` in
-   the environment's `smarter` stack. CloudFront appends the address of
-   the client it saw to X-Forwarded-For, so the rightmost entry is the
-   client, whatever the client sent itself. The module then creates
-   `ratelimit-proxied` and `inflightreq-proxied`, which count that
-   entry, and names them on the platform and api Ingresses instead of
-   the ordinary pair. Apply the environment.
-5. **DNS.** Point the platform and api hosts' records at the
-   distribution instead of the load balancer, with an alias record. The
-   api domain's own record is also the one that each deployed chatbot's
-   record copies, so give those records the load balancer, or keep a
-   separate record for them, before changing it.
+With `edge_waf_enabled = true`:
+
+- **A CloudFront distribution** for the platform and api hosts, with an
+  ACM certificate for both in us-east-1. Its origin is the load
+  balancer, over HTTPS only. It caches nothing (the managed policy
+  `CachingDisabled`) and passes every header on (`AllViewer`), the Host
+  header included, so Traefik routes each request as before, and its
+  own certificate for the host satisfies CloudFront's check of the
+  origin. It allows every HTTP method.
+- **An AWS WAF web ACL** on the distribution, with AWS's managed rule
+  groups (the Amazon IP reputation list, anonymous IPs, known bad
+  inputs, the core rule set, SQL injection, and Bot Control at its
+  common level, `edge_waf_bot_control`), and a limit per address over 5
+  minutes (`edge_waf_rate_limit`). It logs to the CloudWatch log group
+  `aws-waf-logs-<environment>` in us-east-1 for 14 days, without the
+  Authorization and Cookie headers.
+- **A secret origin header.** CloudFront sends `X-Smarter-Edge` with a
+  random secret on every request. The secret is in the Secret
+  `smarter-edge-origin`, which the Smarter Helm chart reads, and Smarter
+  then refuses, with a 403, a request from the internet for either host
+  that doesn't carry it. Without that, a client could send the platform
+  host's name straight to the load balancer, and skip the WAF.
+- **DNS.** The platform and api hosts' A and AAAA records alias the
+  distribution. `origin.<platform domain>` and `origin.<api domain>`
+  alias the load balancer: Smarter copies the api one to each deployed
+  chatbot's record, and the platform one to the zones that
+  `verify_dns_configuration` creates.
+- **The limits count the client.** The platform and api Ingresses name
+  `ratelimit-proxied` and `inflightreq-proxied`, which count the
+  rightmost address of X-Forwarded-For, the client that CloudFront saw,
+  whatever the client sent itself (`client_ip_depth` is at least 1).
+
+`edge_waf_mode` is `count` by default: every rule only counts and logs
+what it would block. Read the log for a week, turn off the rules that
+match legitimate traffic, then set `block`. Some rules only count even
+then, because they match Smarter's own clients: the core rule set's
+8 KB body limit (manifests, long prompts), anonymous IPs' hosting
+providers list (apps and MCP clients that run in a cloud), and Bot
+Control's HTTP libraries and non-browser user agents (the cli, the SDKs,
+MCP clients). They are listed in `edge_waf_counted_rules`.
+
+## Turning it on
+
+In this order. Each step is safe on its own.
+
+1. **Smarter reads the client from X-Forwarded-For.** Deploy a Smarter
+   release that has `SMARTER_PLATFORM_TRUSTED_PROXY_DEPTH` (smarter#1301),
+   with it set to 1 in the installation's smarter-deploy env file. With
+   one proxy, a request that comes straight from a client still has its
+   address there.
+2. **Trust CloudFront's X-Forwarded-For.** Set `trust_cloudfront = true`
+   in the cluster's `kubernetes_ingress` stack, and apply it. Traefik
+   then keeps the X-Forwarded-For of requests from CloudFront's
+   origin-facing addresses, which AWS publishes. For another CDN or
+   proxy, list its ranges in `trusted_proxy_cidrs` instead, and set
+   `client_ip_depth`.
+3. **The edge.** Set `edge_waf_enabled = true` in the environment, and
+   apply it. The certificate's validation and the distribution's
+   deployment take several minutes. Requests then go through CloudFront
+   as DNS caches expire.
+4. **Enforce the header.** Deploy Smarter again, so that the chart reads
+   `smarter-edge-origin`. From then on, the platform and api hosts
+   answer only through CloudFront.
+
+To turn it off, set `edge_waf_enabled = false`, apply, and deploy Smarter
+right away: until the pods restart without the secret, they refuse the
+requests that now come straight from clients.
 
 ## What to know
 
-- A request that goes around CloudFront, straight to the load balancer
-  with a platform host's name, has no trusted X-Forwarded-For. Traefik
-  counts all such requests in one shared bucket, so a client that
-  bypasses the CDN shares its limit with every other one that does.
-  Ordinary clients, which follow DNS, are not affected.
-- Order: apply the `kubernetes_ingress` stack (step 3) before the
-  environment (step 4). With the depth set and CloudFront not yet
-  trusted, every request to the platform and api hosts lands in that one
-  shared bucket.
+- The secret's rotation: change `random_password.edge_origin`'s keeper,
+  and see `platform_edge_origin_secrets` in Smarter's settings, which
+  accepts a new and an old secret at once.
 - AWS WAF inspects only the first part of a request's body (16 KB for
   CloudFront, by default). A large prompt is inspected in part.
 - CloudFront closes a connection to the origin that sends nothing for
-  its origin response timeout (30 seconds by default). A long tool call
-  that streams nothing for that long needs a higher timeout.
-- AWS WAF and CloudFront are billed per request. See their pricing pages
-  before routing a busy environment through them.
+  60 seconds (`origin_read_timeout`, the most without a quota raise). A
+  streamed reply sends as it goes, but a long tool call that streams
+  nothing for that long is cut off.
+- Requests for health checks come from inside the cluster, and need no
+  header.
+- AWS WAF and CloudFront are billed per request. `edge-waf.tf` lists the
+  costs.

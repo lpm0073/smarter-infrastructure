@@ -35,9 +35,10 @@ probing clients' IP addresses, so the retention is deliberately short.
 Every environment limits what one client address may send and keep open,
 with two Traefik middlewares in its namespace (`ratelimit` and
 `inflightreq`, answering 429), which Smarter's own Ingresses for deployed
-chatbots name too. To put CloudFront and AWS WAF in front of an
-environment, and keep the limits counting clients rather than CloudFront,
-see [doc/CLOUDFRONT_WAF.md](doc/CLOUDFRONT_WAF.md).
+chatbots name too. `edge_waf_enabled` puts CloudFront and AWS WAF in
+front of an environment's platform and api hosts, and keeps the limits
+counting clients rather than CloudFront: see
+[doc/CLOUDFRONT_WAF.md](doc/CLOUDFRONT_WAF.md).
 
 This infrastructure is designed to host multiple Smarter environments on the same
 Kubernetes cluster (ie alpha, beta, next, prod). Additional envionment-specific

@@ -71,6 +71,36 @@ resource "aws_route53_record" "environment_platform_domain" {
   name    = local.environment_platform_domain
   type    = "A"
   alias {
+    name                   = var.edge_waf_enabled ? aws_cloudfront_distribution.edge[0].domain_name : data.aws_lb.traefik.dns_name
+    zone_id                = var.edge_waf_enabled ? aws_cloudfront_distribution.edge[0].hosted_zone_id : data.aws_lb.traefik.zone_id
+    evaluate_target_health = !var.edge_waf_enabled
+  }
+}
+
+# CloudFront serves IPv6 too, when it fronts the host (edge-waf.tf).
+resource "aws_route53_record" "environment_platform_domain_ipv6" {
+  count = local.is_local_environment ? 0 : local.edge_waf_count
+
+  zone_id = aws_route53_zone.environment_platform_domain.zone_id
+  name    = local.environment_platform_domain
+  type    = "AAAA"
+  alias {
+    name                   = aws_cloudfront_distribution.edge[0].domain_name
+    zone_id                = aws_cloudfront_distribution.edge[0].hosted_zone_id
+    evaluate_target_health = false
+  }
+}
+
+# The load balancer, when CloudFront fronts the host: Smarter copies this record
+# to the hosts that CloudFront doesn't serve, e.g. each deployed LLMClient's
+# (DNSService.get_origin_a_record).
+resource "aws_route53_record" "environment_platform_domain_origin" {
+  count = local.is_local_environment ? 0 : local.edge_waf_count
+
+  zone_id = aws_route53_zone.environment_platform_domain.zone_id
+  name    = "origin.${local.environment_platform_domain}"
+  type    = "A"
+  alias {
     name                   = data.aws_lb.traefik.dns_name
     zone_id                = data.aws_lb.traefik.zone_id
     evaluate_target_health = true
@@ -99,6 +129,36 @@ resource "aws_route53_record" "environment_api_domain" {
 
   zone_id = aws_route53_zone.environment_api_domain.zone_id
   name    = local.environment_api_domain
+  type    = "A"
+  alias {
+    name                   = var.edge_waf_enabled ? aws_cloudfront_distribution.edge[0].domain_name : data.aws_lb.traefik.dns_name
+    zone_id                = var.edge_waf_enabled ? aws_cloudfront_distribution.edge[0].hosted_zone_id : data.aws_lb.traefik.zone_id
+    evaluate_target_health = !var.edge_waf_enabled
+  }
+}
+
+# CloudFront serves IPv6 too, when it fronts the host (edge-waf.tf).
+resource "aws_route53_record" "environment_api_domain_ipv6" {
+  count = local.is_local_environment ? 0 : local.edge_waf_count
+
+  zone_id = aws_route53_zone.environment_api_domain.zone_id
+  name    = local.environment_api_domain
+  type    = "AAAA"
+  alias {
+    name                   = aws_cloudfront_distribution.edge[0].domain_name
+    zone_id                = aws_cloudfront_distribution.edge[0].hosted_zone_id
+    evaluate_target_health = false
+  }
+}
+
+# The load balancer, when CloudFront fronts the host: Smarter copies this record
+# to the hosts that CloudFront doesn't serve, e.g. each deployed LLMClient's
+# (DNSService.get_origin_a_record).
+resource "aws_route53_record" "environment_api_domain_origin" {
+  count = local.is_local_environment ? 0 : local.edge_waf_count
+
+  zone_id = aws_route53_zone.environment_api_domain.zone_id
+  name    = "origin.${local.environment_api_domain}"
   type    = "A"
   alias {
     name                   = data.aws_lb.traefik.dns_name

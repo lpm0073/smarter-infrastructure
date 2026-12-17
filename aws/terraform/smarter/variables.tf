@@ -115,6 +115,40 @@ variable "client_ip_depth" {
   }
 }
 
+variable "edge_waf_enabled" {
+  description = "Put CloudFront and AWS WAF in front of the platform and api hosts (edge-waf.tf, smarter#1301). Deploy a Smarter release with platform_trusted_proxy_depth 1 first. After the apply, deploy Smarter, which then refuses requests that skip CloudFront. Turning it off: deploy Smarter right after the apply, or every request gets a 403 until you do."
+  type        = bool
+  default     = false
+}
+
+variable "edge_waf_mode" {
+  description = "What AWS WAF does with a request that a rule matches: count (log it, and let it through) or block. Start with count, read the log, then block."
+  type        = string
+  default     = "count"
+
+  validation {
+    condition     = contains(["count", "block"], var.edge_waf_mode)
+    error_message = "edge_waf_mode must be count or block."
+  }
+}
+
+variable "edge_waf_rate_limit" {
+  description = "The most requests one address may send to the platform and api hosts in 5 minutes, before AWS WAF blocks (or counts) the rest. Traefik's per-client limits apply behind it."
+  type        = number
+  default     = 3000
+
+  validation {
+    condition     = var.edge_waf_rate_limit >= 10
+    error_message = "edge_waf_rate_limit must be 10 or more, AWS WAF's minimum."
+  }
+}
+
+variable "edge_waf_bot_control" {
+  description = "Add AWS WAF Bot Control, at its common inspection level, to the edge's rules. About 10 USD a month plus 1 USD per million requests."
+  type        = bool
+  default     = true
+}
+
 variable "install_metrics_server" {
   description = "install metrics-server, which the cluster's HPAs need. One per cluster: set true in exactly one environment that shares it"
   type        = bool

@@ -63,5 +63,10 @@ inputs = merge(
     # stack created until December 2026, under the same condition. The generate
     # block above adopts the ones that stack created.
     enable_network_policies = local.stack_vars.locals.enable_enhanced_security
+
+    # CloudFront and AWS WAF in front of the platform and api hosts (edge-waf.tf,
+    # smarter#1301), counting matches until their log has been reviewed.
+    edge_waf_enabled = true
+    edge_waf_mode    = "count"
   }
 )
