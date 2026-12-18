@@ -115,6 +115,12 @@ variable "client_ip_depth" {
   }
 }
 
+variable "enable_edge_probe_block" {
+  description = "Answer the common intrusion probes' paths (/.env, /.git/, *.php, wp-*) on this environment's own hosts with Traefik's own 403, before they reach a pod (edge-probe-paths.tf, smarter#1282)."
+  type        = bool
+  default     = true
+}
+
 variable "edge_waf_enabled" {
   description = "Put CloudFront and AWS WAF in front of the platform and api hosts (edge-waf.tf, smarter#1301). Deploy a Smarter release with platform_trusted_proxy_depth 1 first. After the apply, deploy Smarter, which then refuses requests that skip CloudFront. Turning it off: deploy Smarter right after the apply, or every request gets a 403 until you do."
   type        = bool

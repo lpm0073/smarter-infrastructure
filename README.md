@@ -32,6 +32,12 @@ record of where a probe came from, which the intrusion reports of
 smarter-sh/automation read with `kubectl port-forward`. The lines hold the
 probing clients' IP addresses, so the retention is deliberately short.
 
+Every environment also refuses the commonest probes (`/.env`, `/.git/`,
+`*.php`, `wp-*`) at Traefik, with Traefik's own 403, before they reach a pod
+(`aws/terraform/smarter/edge-probe-paths.tf`, `enable_edge_probe_block`). Its
+routes match only that environment's platform host, api host and deployed
+chatbots' hosts, because the clusters also serve sites that aren't Smarter's.
+
 Every environment limits what one client address may send and keep open,
 with two Traefik middlewares in its namespace (`ratelimit` and
 `inflightreq`, answering 429), which Smarter's own Ingresses for deployed

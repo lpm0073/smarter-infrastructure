@@ -51,12 +51,6 @@ variable "enable_ingress_log" {
   default     = true
 }
 
-variable "enable_edge_probe_block" {
-  description = "Answer the common intrusion probes' paths (/.env, /.git/, *.php, wp-*) with a 404 at Traefik (probe_paths.tf). Off: the route matched every host on the cluster, and broke the WordPress sites that it also serves (2026-12-16). It must be limited to Smarter's own hosts before it is turned on again."
-  type        = bool
-  default     = false
-}
-
 variable "trusted_proxy_cidrs" {
   description = "Address ranges of a proxy or CDN in front of the load balancer, whose X-Forwarded-For header Traefik keeps (main.tf, forwarded_trusted_ip). Set the smarter module's client_ip_depth to match, so its per-client limits count the client and not the proxy. For CloudFront, use trust_cloudfront instead."
   type        = list(string)
