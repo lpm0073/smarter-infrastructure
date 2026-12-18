@@ -190,12 +190,29 @@ data "aws_iam_policy_document" "smarter_s3_exports" {
   }
 }
 
+# email, with SES's HTTPS api, which Smarter uses when its setting
+# SMARTER_SUBSYSTEM_EMAIL_BACKEND is ses (smarter-sh/smarter#1085): the pod's
+# role sends it, so no SMTP password is held and no port but 443 is needed.
+# Every kind of pod that sends email has it: the app, both workers, the init
+# Job and the backup Job (smarter's SmarterPodCapabilities.email). Scoped to
+# the account's SES identities in this region: SES checks the sender's
+# identity, and in the SES sandbox each recipient's too, so the identities
+# can't be listed in advance. The From address must be a verified identity.
+data "aws_iam_policy_document" "smarter_ses" {
+  statement {
+    sid       = "SESSendEmail"
+    actions   = ["ses:SendRawEmail"]
+    resources = ["arn:aws:ses:${var.aws_region}:${var.aws_account_id}:identity/*"]
+  }
+}
+
 #------------------------------------------------------------------------------
 # One IAM role per kind of pod, <namespace>-smarter-<pod>-irsa, trusted by its
 # own ServiceAccount, smarter-<pod>, only:
 #
 # - api: the cluster's status (the cli's status, the staff MCP tool) and the
 #   environment's bucket (profile images, Provider logos, static files).
+# - every kind but Celery Beat and the migrate Job: email, with SES.
 # - worker: data exports, which it writes, signs and deletes. A presigned url
 #   is authorized as its signer, so the worker needs GetObject.
 # - worker-infrastructure: every DNS, certificate and node group change, from
@@ -213,20 +230,24 @@ locals {
     "api" = [
       data.aws_iam_policy_document.smarter_eks_read.json,
       data.aws_iam_policy_document.smarter_s3_environment.json,
+      data.aws_iam_policy_document.smarter_ses.json,
     ]
     "worker" = [
       data.aws_iam_policy_document.smarter_s3_exports.json,
+      data.aws_iam_policy_document.smarter_ses.json,
     ]
     "worker-infrastructure" = [
       data.aws_iam_policy_document.smarter_route53.json,
       data.aws_iam_policy_document.smarter_acm.json,
       data.aws_iam_policy_document.smarter_eks_read.json,
       data.aws_iam_policy_document.smarter_nodegroups.json,
+      data.aws_iam_policy_document.smarter_ses.json,
     ]
     "job-init" = [
       data.aws_iam_policy_document.smarter_route53.json,
       data.aws_iam_policy_document.smarter_eks_read.json,
       data.aws_iam_policy_document.smarter_s3_environment.json,
+      data.aws_iam_policy_document.smarter_ses.json,
     ]
   }
 }
@@ -270,6 +291,7 @@ data "aws_iam_policy_document" "smarter_pods" {
     data.aws_iam_policy_document.smarter_nodegroups.json,
     data.aws_iam_policy_document.smarter_s3_environment.json,
     data.aws_iam_policy_document.smarter_s3_exports.json,
+    data.aws_iam_policy_document.smarter_ses.json,
   ]
 }
 
@@ -293,9 +315,13 @@ moved {
 #
 # It uploads one file to backups/sql/ in the private backup bucket, and lists
 # it to log its size. It can't read or delete a backup. Its log, when too
-# large to email, goes to job-logs/ in the environment's bucket.
+# large to email, goes to job-logs/ in the environment's bucket. It emails
+# the log with SES, when Smarter's email backend is ses.
 #------------------------------------------------------------------------------
 data "aws_iam_policy_document" "smarter_backup" {
+  # the email with the backup's log (manage.py email_job_log), with SES.
+  source_policy_documents = [data.aws_iam_policy_document.smarter_ses.json]
+
   statement {
     sid       = "S3PutBackup"
     actions   = ["s3:PutObject"]
