@@ -64,6 +64,11 @@ inputs = merge(
     # block above adopts the ones that stack created.
     enable_network_policies = local.stack_vars.locals.enable_enhanced_security
 
+    # The egress proxy is the platform's pods' only way to the internet (network_policy.tf,
+    # smarter ADR-038). Deploy the Smarter release that tests SqlConnections in the tool
+    # worker first: before it, the app itself connects to their databases.
+    close_direct_egress = true
+
     # CloudFront and AWS WAF in front of the platform and api hosts (edge-waf.tf,
     # smarter#1301), counting matches until their log has been reviewed.
     edge_waf_enabled = true

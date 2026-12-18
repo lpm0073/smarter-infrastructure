@@ -17,10 +17,10 @@
 # - Enforce a default-deny ingress policy for MariaDB, Redis, and the application group
 #   in the namespace, blocking all traffic except what is explicitly allowed.
 # - Limit egress from application group pods to the ports they use, which reduces the
-#   risk of lateral movement inside the cluster. It is not an exfiltration control:
-#   the pods may reach any internet address on 443, as API plugins, MCP clients, web
-#   search and LLM providers at custom endpoints need, and on 80, 587 and 3306. See
-#   "Supply-Chain Security" in the Smarter docs (docs.smarter.sh).
+#   risk of lateral movement inside the cluster. With close_direct_egress, their only way
+#   to the internet is the egress proxy. Without it, they may reach any address on 443, 80,
+#   587 and 3306, so the policy is not an exfiltration control. See "Supply-Chain
+#   Security" in the Smarter docs (docs.smarter.sh).
 #   These policies provide fine-grained, dynamic, and label-based network segmentation
 #   at the pod level, which cannot be achieved with cloud provider security groups alone.
 #   They help ensure that only intended services can communicate, improving the security
@@ -80,6 +80,10 @@ locals {
     "100.64.0.0/10",
     "169.254.0.0/16",
   ]
+
+  # the ports on which the application group's pods may reach the internet directly, around
+  # the egress proxy: HTTPS, the SQL plugins' remote databases, SMTP (SES) and HTTP.
+  direct_egress_ports = var.close_direct_egress ? [] : [443, local.db_port, 587, 80]
 }
 
 # ------------------------------------------------------------------------------
@@ -460,21 +464,27 @@ resource "kubernetes_network_policy_v1" "redis_egress" {
 #   - Loki: Allow TCP 3100 and 9095 to Loki pods in the same namespace
 #   - The egress proxy: Allow TCP 4750 to its pods (smarter ADR-038, phase 4)
 #   - DNS: Allow UDP/TCP 53 to kube-system namespace (DNS resolution)
-#   - HTTPS: Allow TCP 443 to any external IP (LLM providers, AWS, API plugins,
-#     MCP clients, web search)
-#   - External MySQL: Allow TCP 3306 to any external IP (SQL plugins' databases)
-#   - SMTP: Allow TCP 587 to any external IP (AWS SES)
-#   - HTTP: Allow TCP 80 to any external IP (API plugins on plain HTTP)
+#   - The Kubernetes api: Allow TCP 443 to the VPC, where its private endpoint is
+#   - The internet, directly: Allow TCP 443, 3306, 587 and 80 to any address, unless
+#     var.close_direct_egress is true (local.direct_egress_ports)
 #
-# The in-cluster rules are scoped to their pods. The four internet rules are
-# scoped by port only, because those features call hosts that a manifest author
-# or the LLM chooses. Those features now run in the tool worker
-# (smarter_tools_egress) where the chart's workerTools is enabled; once it is, in
-# every environment, 80 and 3306 can be closed here, and 443 narrowed (ADR-038,
-# phase 3).
+# With close_direct_egress, the egress proxy is the only way from these pods to the
+# internet (smarter ADR-038, phase 4, stage 2). Without it, the proxy is only a setting,
+# HTTPS_PROXY, which code that a compromised dependency runs can ignore. Nothing needs the
+# direct rules once the chart's workerTools and egressProxy are enabled: API, SQL and MCP
+# calls run in the tool worker (smarter_tools_egress), email goes through SES's HTTPS api,
+# and everything else honors HTTPS_PROXY.
+#
+# Two kinds of pod in the application group don't use the proxy, and have policies of their
+# own, which add to this one: the bastion (smarter_bastion_egress) and the Slack bot
+# (smarter_slack_bot_egress).
 # ------------------------------------------------------------------------------
 resource "kubernetes_network_policy_v1" "smarter_application_group_egress" {
   count = var.enable_network_policies ? 1 : 0
+
+  # the Slack bot's own way out exists before this policy stops allowing it one.
+  depends_on = [kubernetes_network_policy_v1.smarter_slack_bot_egress]
+
   metadata {
     name      = "smarter-application-group-egress"
     namespace = local.environment_namespace
@@ -588,11 +598,13 @@ resource "kubernetes_network_policy_v1" "smarter_application_group_egress" {
       }
     }
 
-    # pod-level access to HTTPS (external APIs, AWS, etc.)
+    # The Kubernetes api, at the cluster's private endpoint in the VPC. kubectl, the
+    # Kubernetes clients and Alloy (smarter-alloy, which reads the pods' logs) reach it
+    # directly: NO_PROXY sends it around the egress proxy, which refuses private addresses.
     egress {
       to {
         ip_block {
-          cidr = "0.0.0.0/0"
+          cidr = data.aws_vpc.cluster.cidr_block
         }
       }
       ports {
@@ -601,49 +613,21 @@ resource "kubernetes_network_policy_v1" "smarter_application_group_egress" {
       }
     }
 
-    # pod-level access to External MySQL (remote DBs)
-    egress {
-      to {
-        ip_block {
-          cidr = "0.0.0.0/0"
+    # The internet, directly, on local.direct_egress_ports: none once close_direct_egress is set.
+    dynamic "egress" {
+      for_each = local.direct_egress_ports
+      content {
+        to {
+          ip_block {
+            cidr = "0.0.0.0/0"
+          }
+        }
+        ports {
+          protocol = "TCP"
+          port     = egress.value
         }
       }
-      ports {
-        protocol = "TCP"
-        port     = 3306
-      }
     }
-
-    # Allow SMTP (AWS SES) - port 587 (Submission, with STARTTLS). The only SMTP
-    # port Smarter uses: each environment's aws-ses-config Secret
-    # (kubernetes-ses.tf) sets SMTP_PORT 587 and SMTP_USE_TLS. Port 465
-    # (SMTPS) is closed: an open port that nothing uses is only a way out for a
-    # compromised dependency.
-    egress {
-      to {
-        ip_block {
-          cidr = "0.0.0.0/0"
-        }
-      }
-      ports {
-        protocol = "TCP"
-        port     = 587
-      }
-    }
-
-    # Allow port 80 for ApiPlugins and the get_weather function.
-    egress {
-      to {
-        ip_block {
-          cidr = "0.0.0.0/0"
-        }
-      }
-      ports {
-        protocol = "TCP"
-        port     = 80
-      }
-    }
-    # TCP 443 for ApiPlugins is covered by the HTTPS rule above.
   }
 }
 
@@ -769,8 +753,8 @@ resource "kubernetes_network_policy_v1" "smarter_tools_egress" {
 # again. Nothing else: not MariaDB, Redis, the EKS api or the instance metadata
 # service.
 #
-# While the proxy reports (stage 1), the platform's own egress stays as it is. When it
-# enforces (stage 2), smarter_application_group_egress loses its internet rules.
+# The platform's pods can also reach the internet around the proxy, until
+# var.close_direct_egress removes those rules from smarter_application_group_egress.
 # ------------------------------------------------------------------------------
 resource "kubernetes_network_policy_v1" "smarter_egress_proxy_ingress" {
   count = var.enable_network_policies ? 1 : 0
@@ -901,5 +885,44 @@ resource "kubernetes_network_policy_v1" "smarter_bastion_egress" {
       }
     }
 
+  }
+}
+
+# ------------------------------------------------------------------------------
+# Network policy for the egress of the Slack bot (the smarter Helm chart's slack-bot
+# subchart), which holds only its two Slack tokens, runs none of Smarter's code, and doesn't
+# use the egress proxy. It connects to Slack (Socket Mode, a WebSocket), to PyPI when it
+# starts, to install slack_bolt, and to its LLMClient's public url, all on 443.
+#
+# It adds to smarter_application_group_egress, which also selects the bot's pod.
+# ------------------------------------------------------------------------------
+resource "kubernetes_network_policy_v1" "smarter_slack_bot_egress" {
+  count = var.enable_network_policies ? 1 : 0
+  metadata {
+    name      = "smarter-slack-bot-egress"
+    namespace = local.environment_namespace
+  }
+  spec {
+    pod_selector {
+      match_labels = {
+        "app.kubernetes.io/application-group" = var.platform_name
+        "app.kubernetes.io/name"              = "${var.platform_name}-slack-bot"
+      }
+    }
+
+    policy_types = ["Egress"]
+
+    egress {
+      to {
+        ip_block {
+          cidr   = "0.0.0.0/0"
+          except = local.private_cidrs
+        }
+      }
+      ports {
+        protocol = "TCP"
+        port     = 443
+      }
+    }
   }
 }

@@ -121,6 +121,12 @@ variable "enable_edge_probe_block" {
   default     = true
 }
 
+variable "close_direct_egress" {
+  description = "Make the egress proxy the only way from the platform's pods to the internet: remove their network policy's direct rules, TCP 443, 3306, 587 and 80 (network_policy.tf, smarter ADR-038). It needs enable_network_policies, and a deployed Smarter whose chart has egressProxy.enabled and workerTools.enabled, and sends email with SES's HTTPS api. Without the proxy, every outbound request fails."
+  type        = bool
+  default     = false
+}
+
 variable "edge_waf_enabled" {
   description = "Put CloudFront and AWS WAF in front of the platform and api hosts (edge-waf.tf, smarter#1301). Deploy a Smarter release with platform_trusted_proxy_depth 1 first. After the apply, deploy Smarter, which then refuses requests that skip CloudFront. Turning it off: deploy Smarter right after the apply, or every request gets a 403 until you do."
   type        = bool

@@ -187,12 +187,16 @@ resource "aws_wafv2_web_acl" "edge" {
 
           # Common inspects the signals that every bot sends (its user agent,
           # its known address ranges), not the browser challenges of the
-          # targeted level, which an api client can't answer.
+          # targeted level, which an api client can't answer. Machine learning
+          # is a feature of the targeted level only. AWS stores it as false, and
+          # left unset here, every plan shows it as "known after apply" and
+          # rewrites all four managed rule groups.
           dynamic "managed_rule_group_configs" {
             for_each = rule.value.name == "AWSManagedRulesBotControlRuleSet" ? [1] : []
             content {
               aws_managed_rules_bot_control_rule_set {
-                inspection_level = "COMMON"
+                inspection_level        = "COMMON"
+                enable_machine_learning = false
               }
             }
           }
