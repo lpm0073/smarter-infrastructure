@@ -76,11 +76,17 @@ alloy:
       //
       //   203.0.113.7 - - [10/Dec/2026:07:16:29 +0000] "GET /.env HTTP/1.1" 404 19 "-" "zgrab/0.x" 1043298 "<router>" "<url>" 3ms
       //
+      // The regex starts at the date, not at the line's first field, the client's
+      // address. Behind CloudFront that field is the whole X-Forwarded-For
+      // header, e.g. "198.51.100.9, 203.0.113.7", whose first part the client
+      // writes: a filter that expected one address would let a scanner keep
+      // itself out of this log by sending that header.
+      //
       // The regex is RE2, inside a LogQL string (backslashes doubled), inside
       // an Alloy raw string. \x22 is a double quote.
       loki.process "probes" {
         stage.match {
-          selector            = `{namespace="traefik"} !~ "^\\S+ \\S+ \\S+ \\[[^\\]]*\\] \\x22[^\\x22]*\\x22 (?:(?:400|403|404|429) |\\d{3} \\S+ \\x22[^\\x22]*\\x22 \\x22[^\\x22]*\\x22 \\d+ \\x22-\\x22 )"`
+          selector            = `{namespace="traefik"} !~ "\\[\\d{2}/[A-Za-z]{3}/\\d{4}:[^\\]]*\\] \\x22[^\\x22]*\\x22 (?:(?:400|403|404|429) |\\d{3} \\S+ \\x22[^\\x22]*\\x22 \\x22[^\\x22]*\\x22 \\d+ \\x22-\\x22 )"`
           action              = "drop"
           drop_counter_reason = "not_a_probe"
         }

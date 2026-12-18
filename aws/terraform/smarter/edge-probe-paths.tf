@@ -26,7 +26,9 @@
 # Note: Smarter no longer sees these probes on these hosts, so its log and its
 # per-address throttle no longer count them. smarter-sh/automation's Intrusion
 # Watch reads them from the ingress's probe log (kubernetes_ingress, #1279),
-# which keeps lines answered 403.
+# which keeps lines answered 403. Traefik logs them only because that module sets
+# --accesslog.addinternals=true: these routes end at noop@internal, and requests
+# for Traefik's own services are left out of its access log by default.
 #------------------------------------------------------------------------------
 locals {
   probe_namespace       = "traefik"

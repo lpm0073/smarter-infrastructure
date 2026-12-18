@@ -53,6 +53,11 @@ additionalArguments:
   - "--providers.kubernetescrd=true"
   - "--log.level=INFO"
   - "--accesslog=true"
+  # Log the requests that end at one of Traefik's own services too. The edge's refusals of intrusion
+  # probes do (noop@internal, the smarter module's edge-probe-paths.tf), and Traefik leaves those out
+  # of its access log by default, so nothing recorded them (smarter-sh/smarter#1279, #1282). It also
+  # logs the kubelet's /ping health checks, which the probe log (ingress_log.tf) drops.
+  - "--accesslog.addinternals=true"
   # Traefik drops every request header from the access log by default, so the user agent reads
   # "-". The user agent names most scanners (zgrab, Nuclei, Mirai's "Hello, world"), which the
   # automation repository's Intrusion Watch reports. It is not personal data; the other headers,
